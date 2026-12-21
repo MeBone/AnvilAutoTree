@@ -64,14 +64,12 @@ public final class AutoCraftClientEvents {
             event.setCanceled(true);
             return;
         }
-        if (event.getKeyCode() != GLFW.GLFW_KEY_SPACE) {
-            return;
-        }
         GuiEventListener focus = event.getScreen().getFocused();
         while (focus instanceof ContainerEventHandler container) {
             focus = container.getFocused();
         }
-        if (!(focus instanceof EditBox) && CraftTreeOverlay.LIVE.confirmFromKey()) {
+        if (!(focus instanceof EditBox) && (CraftTreeOverlay.LIVE.treeShortcut(event.getKeyCode())
+            || (event.getKeyCode() == GLFW.GLFW_KEY_SPACE && CraftTreeOverlay.LIVE.confirmFromKey()))) {
             event.setCanceled(true);
         }
     }

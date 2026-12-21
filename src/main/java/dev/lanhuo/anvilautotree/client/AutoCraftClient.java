@@ -114,6 +114,10 @@ public final class AutoCraftClient {
         replan();
     }
 
+    static void refreshPlan() {
+        if (pending != null && !confirmed) replan();
+    }
+
     private static void replan() {
         requestId = ++requestSequence;
         plannedStorage = Optional.empty();

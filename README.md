@@ -1,6 +1,18 @@
 # AnvilCraft:AutoTree
 
-铁砧工艺的合成终端扩展，适用于 Minecraft 26.1.2、NeoForge 26.1.2.126 和 AnvilCraft 1.6.0+snapshot.2907，JEI 29.53.0.115 可选。模组需同时安装在客户端和服务端。[下载最新版](https://github.com/MeBone/AnvilAutoTree/releases/latest)
+铁砧工艺的合成终端扩展。客户端和服务端都需要安装适合当前 Minecraft 版本的 AutoTree 与铁砧工艺。
+
+## 1.1.1 适配版本
+
+- Minecraft 26.1.2，NeoForge 26.1.2.126，AnvilCraft 1.6.1+build.3242。
+- 使用配方界面时安装 JEI 29.54.0.123 及其前置 [MezzConfig 0.7.6](https://modrinth.com/mod/mezzconfig/version/lAPeodig)。MezzConfig GUI 是独立的可选组件。
+- 更新时先移走旧版 AutoTree，三个游戏版本的 JAR 只选一个。
+
+## 1.1.0 合成树操作
+
+- 鼠标停在数量框上滚动，每格调整 1 件，按住 Shift 调整 8 件，Ctrl 调整 64 件。自动限制在终端支持的范围内。
+- Shift + 左键点击「仅缺失 / 全部」循环定位当前树中缺料的末端节点，金色边框标出目标。普通点击仍切换筛选。
+- 在输入框外按 F5 重新读取库存并预览，不会下单。Home 恢复默认缩放并回到根节点。
 
 ## 功能
 

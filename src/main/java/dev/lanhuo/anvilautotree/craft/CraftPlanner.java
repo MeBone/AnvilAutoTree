@@ -12,6 +12,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import java.util.Optional;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
@@ -319,34 +320,41 @@ public final class CraftPlanner {
         return this.candidateCache.computeIfAbsent(key, this::findCandidates);
     }
 
-    private List<Candidate> findCandidates(StackKey key) {
-        List<Candidate> found = new ArrayList<>();
+    // Per plan: a reload or a new inventory snapshot must never reuse old recipe choices.
+    private record OutputRecipe(RecipeHolder<?> holder, ItemStack output, boolean stonecutter) {}
+
+    private Map<Item, List<OutputRecipe>> recipesByItem;
+
+    private Map<Item, List<OutputRecipe>> indexOutputs() {
+        Map<Item, List<OutputRecipe>> index = new HashMap<>();
         for (RecipeHolder<CraftingRecipe> holder : this.level.recipeAccess().recipeMap().byType(RecipeType.CRAFTING)) {
             ItemStack output = RecipeData.result(holder.value(), level);
-            if (output.isEmpty() || !ItemStack.isSameItemSameComponents(output, key.proto())) {
-                continue;
-            }
-            List<IngredientChoice> ingredients = this.ingredientsOf(holder, false, true);
-            if (ingredients.isEmpty()) {
-                continue;
-            }
-            ItemStack assembled = this.batchOutput(holder.value(), ingredients);
-            if (ItemStack.isSameItemSameComponents(assembled, output)) {
-                found.add(new Candidate(holder, ingredients, assembled, false));
+            if (!output.isEmpty()) {
+                index.computeIfAbsent(output.getItem(), ignored -> new ArrayList<>())
+                    .add(new OutputRecipe(holder, output, false));
             }
         }
         for (RecipeHolder<StonecutterRecipe> holder : this.level.recipeAccess().recipeMap().byType(RecipeType.STONECUTTING)) {
             ItemStack output = RecipeData.result(holder.value(), level);
-            if (output.isEmpty() || !ItemStack.isSameItemSameComponents(output, key.proto())) {
-                continue;
+            if (!output.isEmpty()) {
+                index.computeIfAbsent(output.getItem(), ignored -> new ArrayList<>())
+                    .add(new OutputRecipe(holder, output, true));
             }
-            List<IngredientChoice> ingredients = this.ingredientsOf(holder, true, true);
-            if (ingredients.isEmpty()) {
-                continue;
-            }
+        }
+        return index;
+    }
+
+    private List<Candidate> findCandidates(StackKey key) {
+        if (recipesByItem == null) recipesByItem = indexOutputs();
+        List<Candidate> found = new ArrayList<>();
+        for (OutputRecipe recipe : recipesByItem.getOrDefault(key.proto().getItem(), List.of())) {
+            if (!ItemStack.isSameItemSameComponents(recipe.output(), key.proto())) continue;
+            var holder = recipe.holder();
+            List<IngredientChoice> ingredients = this.ingredientsOf(holder, recipe.stonecutter(), true);
+            if (ingredients.isEmpty()) continue;
             ItemStack assembled = this.batchOutput(holder.value(), ingredients);
-            if (ItemStack.isSameItemSameComponents(assembled, output)) {
-                found.add(new Candidate(holder, ingredients, assembled, true));
+            if (ItemStack.isSameItemSameComponents(assembled, recipe.output())) {
+                found.add(new Candidate(holder, ingredients, assembled, recipe.stonecutter()));
             }
         }
         found.sort(Comparator.<Candidate>comparingInt(candidate -> candidate.ingredients().size()).thenComparing(candidate -> candidate.holder().id().identifier()));

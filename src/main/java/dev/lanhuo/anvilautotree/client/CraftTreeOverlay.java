@@ -102,6 +102,7 @@ public final class CraftTreeOverlay {
     private Runnable onCancel = () -> {
     };
     private Component status;
+    private int focusedShortage = -1;
     private int quantity = 1;
     private EditBox quantityInput;
     private boolean validQuantityInput = true;
@@ -268,6 +269,7 @@ public final class CraftTreeOverlay {
 
     public void markPlanning(int quantity) {
         this.quantity = quantity;
+        focusedShortage = -1;
         confirmEnabled = false;
         planning = true;
         status = Component.translatable("anvilautotree.status.planning");
@@ -284,6 +286,24 @@ public final class CraftTreeOverlay {
     boolean recipeChoicesKeyPressed(int key) {
         if (recipeChoices == null || !active()) return false;
         if (key == GLFW.GLFW_KEY_ESCAPE) recipeChoices = null;
+        return true;
+    }
+
+    boolean treeShortcut(int key) {
+        if (layoutPreview || !active() || recipeChoices != null || editingQuantity()) return false;
+        switch (key) {
+            case GLFW.GLFW_KEY_F5 -> {
+                if (!planning) AutoCraftClient.refreshPlan();
+            }
+            case GLFW.GLFW_KEY_HOME -> {
+                zoom = 1.0F;
+                focusedShortage = -1;
+                scrollY = 0.0D;
+                ensurePlaced();
+                centerRoot();
+            }
+            default -> { return false; }
+        }
         return true;
     }
 
@@ -545,14 +565,15 @@ public final class CraftTreeOverlay {
         renderLines(graphics);
         boolean hasSlotTexture = Minecraft.getInstance().getResourceManager().getResource(SLOT).isPresent();
         for (int index = 0; index < nodes.size(); index++) {
-            renderNode(graphics, index, hasSlotTexture);
+            int[] pos = positions.get(index);
+            if (!outsideView(pos, originX, originY, viewHeight)) renderNode(graphics, index, pos, hasSlotTexture);
         }
         graphics.pose().popMatrix();
         graphics.disableScissor();
 
         renderScrollBars(graphics, viewX, viewY, viewWidth, viewHeight, maxScrollX, maxScrollY);
         graphics.enableScissor(viewX, viewY, viewX + viewWidth, viewY + viewHeight);
-        renderCounts(graphics, originX, originY);
+        renderCounts(graphics, originX, originY, viewHeight);
         graphics.disableScissor();
     }
 
@@ -582,13 +603,20 @@ public final class CraftTreeOverlay {
         }
     }
 
-    private void renderNode(GuiGraphicsExtractor graphics, int index, boolean hasSlotTexture) {
-        int[] position = positions.get(index);
-        if (position == null) {
-            return;
-        }
+    private boolean outsideView(int[] pos, int originX, int originY, int viewHeight) {
+        if (pos == null) return true;
+        double x = originX + pos[0] * scale - panelX - PADDING;
+        double y = originY + pos[1] * scale - panelY - HEADER;
+        return x > panelWidth - PADDING * 2 + scale || y > viewHeight + scale
+            || x < -(NODE + 1) * scale || y < -(NODE + 1) * scale;
+    }
+
+    private void renderNode(GuiGraphicsExtractor graphics, int index, int[] position, boolean hasSlotTexture) {
         CraftNodePayload node = nodes.get(index);
-        graphics.outline(position[0], position[1], NODE, NODE, borderColor(node));
+        if (index == focusedShortage) {
+            graphics.outline(position[0] - 1, position[1] - 1, NODE + 2, NODE + 2, 0xFFFFDF50);
+        }
+        graphics.outline(position[0], position[1], NODE, NODE, index == focusedShortage ? 0xFFFFDF50 : borderColor(node));
         if (hasSlotTexture) {
             graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, SLOT, position[0] + 1, position[1] + 1, 0, 0, 18, 18, 18, 18);
         } else {
@@ -597,7 +625,7 @@ public final class CraftTreeOverlay {
         graphics.item(node.stack(), position[0] + 2, position[1] + 2);
     }
 
-    private void renderCounts(GuiGraphicsExtractor graphics, int originX, int originY) {
+    private void renderCounts(GuiGraphicsExtractor graphics, int originX, int originY, int viewHeight) {
         Font font = Minecraft.getInstance().font;
         graphics.pose().pushMatrix();
         // Item models write depth. Draw the count in front of them, like a slot decoration.
@@ -605,9 +633,7 @@ public final class CraftTreeOverlay {
         graphics.pose().scale(scale, scale);
         for (int index = 0; index < nodes.size(); index++) {
             int[] position = positions.get(index);
-            if (position == null) {
-                continue;
-            }
+            if (outsideView(position, originX, originY, viewHeight)) continue;
             String label = Long.toString(nodes.get(index).required());
             int width = font.width(label);
             float textScale = Math.min(1.0F, (NODE - 2) / (float) width);
@@ -776,6 +802,7 @@ public final class CraftTreeOverlay {
                 String hint = structurePacking ? "anvilautotree.gui.structure_quantity_hint" : "anvilautotree.gui.quantity_hint";
                 List<Component> lines = new ArrayList<>();
                 lines.add(Component.translatable(hint, storageKind.maxOrderQuantity()));
+                lines.add(Component.translatable("anvilautotree.gui.quantity_scroll"));
                 if (!structurePacking && (pickBlock || quantity > 1) && root >= 0 && !planning && confirmEnabled) {
                     long output = nodes.get(root).required();
                     if (output > quantity) {
@@ -784,6 +811,10 @@ public final class CraftTreeOverlay {
                 }
                 graphics.setTooltipForNextFrame(font, lines, Optional.empty(), mouseX, mouseY);
             }
+        } else if (!layoutPreview && inRect(mouseX, mouseY, footer.filter())) {
+            graphics.setTooltipForNextFrame(font, List.of(
+                Component.translatable("anvilautotree.gui.next_shortage"),
+                Component.translatable("anvilautotree.gui.tree_keys")), Optional.empty(), mouseX, mouseY);
         } else if (!layoutPreview && inRect(mouseX, mouseY, footer.confirm())) {
             if (canSendToGrid()) {
                 graphics.setTooltipForNextFrame(font, List.of(
@@ -935,7 +966,8 @@ public final class CraftTreeOverlay {
             if (inRect(mouseX, mouseY, footer.confirm()) && validBeforeClick) {
                 tryConfirm(net.minecraft.client.Minecraft.getInstance().hasShiftDown() && canSendToGrid());
             } else if (inRect(mouseX, mouseY, footer.filter())) {
-                toggleOnlyMissing();
+                if (net.minecraft.client.Minecraft.getInstance().hasShiftDown()) nextShortage();
+                else toggleOnlyMissing();
             } else if (inRect(mouseX, mouseY, footer.cancel())) {
                 cancel();
             }
@@ -1130,6 +1162,14 @@ public final class CraftTreeOverlay {
             return false;
         }
         ensurePlaced();
+        if (inRect(mouseX, mouseY, footer.quantity())) {
+            if (!horizontal && deltaY != 0 && storageKind.supportsBatch()) {
+                int step = net.minecraft.client.Minecraft.getInstance().hasControlDown() ? 64 : net.minecraft.client.Minecraft.getInstance().hasShiftDown() ? 8 : 1;
+                int next = clampInt(quantity + (deltaY > 0 ? step : -step), 1, storageKind.maxOrderQuantity());
+                quantityInput.setValue(Integer.toString(next));
+            }
+            return true;
+        }
         int viewX = panelX + PADDING;
         int viewY = panelY + HEADER;
         int viewWidth = panelWidth - PADDING * 2;
@@ -1153,6 +1193,24 @@ public final class CraftTreeOverlay {
             scrollY = clamp(scrollY - deltaY * 12.0D / scale, 0.0D, maxScrollY(viewHeight));
         }
         return true;
+    }
+
+    // Failed recipes also mark their parents red. Jump to the unresolved leaves only.
+    private void nextShortage() {
+        if (planning) return;
+        for (int step = 1; step <= nodes.size(); step++) {
+            int index = (focusedShortage + step) % nodes.size();
+            int[] pos = positions.get(index);
+            if (pos == null || !nodes.get(index).missing() || children.containsKey(index)) continue;
+            focusedShortage = index;
+            zoom = Math.max(zoom, 1.0F);
+            ensurePlaced();
+            int width = panelWidth - PADDING * 2;
+            int height = viewHeight();
+            scrollX = clamp(pos[0] + NODE / 2.0 - width / (2.0 * scale), 0, maxScrollX(width));
+            scrollY = clamp(pos[1] + NODE / 2.0 - height / (2.0 * scale), 0, maxScrollY(height));
+            return;
+        }
     }
 
     private void toggleOnlyMissing() {
@@ -1261,6 +1319,7 @@ public final class CraftTreeOverlay {
     }
 
     private void rebuild() {
+        focusedShortage = -1;
         root = -1;
         Map<Integer, List<Integer>> allChildren = new HashMap<>();
         for (int index = 0; index < nodes.size(); index++) {
