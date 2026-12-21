@@ -12,7 +12,7 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 /**
  * 客户端事件：tick 驱动，以及合成树侧边栏的绘制与输入拦截。
@@ -41,7 +41,7 @@ public final class AutoCraftClientEvents {
 
     @SubscribeEvent
     public static void onScreenRender(ScreenEvent.Render.Post event) {
-        CraftTreeOverlay.LIVE.render(event.getGuiGraphics(), event.getMouseX(), event.getMouseY());
+        CraftTreeOverlay.LIVE.render(event.getGuiGraphics(), event.getGuiGraphics().mouseX(), event.getGuiGraphics().mouseY());
     }
 
     @SubscribeEvent
@@ -56,11 +56,11 @@ public final class AutoCraftClientEvents {
             event.setCanceled(true);
             return;
         }
-        if (CraftTreeOverlay.LIVE.recipeChoicesKeyPressed(event.getKeyCode())) {
+        if (CraftTreeOverlay.LIVE.recipeChoicesKeyPressed(event.getKey())) {
             event.setCanceled(true);
             return;
         }
-        if (CraftTreeOverlay.LIVE.quantityKeyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers())) {
+        if (CraftTreeOverlay.LIVE.quantityKeyPressed(event.getKeyEvent())) {
             event.setCanceled(true);
             return;
         }
@@ -68,8 +68,8 @@ public final class AutoCraftClientEvents {
         while (focus instanceof ContainerEventHandler container) {
             focus = container.getFocused();
         }
-        if (!(focus instanceof EditBox) && (CraftTreeOverlay.LIVE.treeShortcut(event.getKeyCode())
-            || (event.getKeyCode() == GLFW.GLFW_KEY_SPACE && CraftTreeOverlay.LIVE.confirmFromKey()))) {
+        if (!(focus instanceof EditBox) && (CraftTreeOverlay.LIVE.treeShortcut(event.getKey())
+            || (event.getKey() == InputConstants.KEY_SPACE && CraftTreeOverlay.LIVE.confirmFromKey()))) {
             event.setCanceled(true);
         }
     }

@@ -24,7 +24,7 @@ public final class AnvilAutoTree {
     public static final Logger LOGGER = LogUtils.getLogger();
 
     public AnvilAutoTree(IEventBus modBus, ModContainer container) {
-        container.registerConfig(ModConfig.Type.COMMON, AutoCraftConfig.SPEC);
+        container.registerConfig(ModConfig.Type.LOCAL, AutoCraftConfig.SPEC);
         modBus.addListener(ModPayloads::register);
         NeoForge.EVENT_BUS.addListener(AnvilAutoTree::onServerTick);
         NeoForge.EVENT_BUS.addListener(AnvilAutoTree::onServerStopping);

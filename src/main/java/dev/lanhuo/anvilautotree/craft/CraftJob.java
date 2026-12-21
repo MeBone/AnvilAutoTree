@@ -229,7 +229,7 @@ public final class CraftJob {
     private void giveBack(ItemStack stack) {
         this.player.getInventory().add(stack);
         if (!stack.isEmpty()) {
-            this.player.drop(stack, false);
+            this.player.drop(stack, false, net.minecraft.util.Prediction.SERVER_ONLY);
         }
     }
 }

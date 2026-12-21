@@ -12,14 +12,14 @@ description = '''${mod_description}'''
 [[dependencies.${mod_id}]]
 modId = "neoforge"
 type = "required"
-versionRange = "[26.1.2.126,)"
+versionRange = "[26.4.0.34-beta,)"
 ordering = "NONE"
 side = "BOTH"
 
 [[dependencies.${mod_id}]]
 modId = "minecraft"
 type = "required"
-versionRange = "[26.1.2]"
+versionRange = "[26.4]"
 ordering = "NONE"
 side = "BOTH"
 
@@ -33,6 +33,6 @@ side = "BOTH"
 [[dependencies.${mod_id}]]
 modId = "jei"
 type = "optional"
-versionRange = "[29.53.0.115,)"
+versionRange = "[32.5.0.16,)"
 ordering = "NONE"
 side = "CLIENT"

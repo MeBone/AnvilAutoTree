@@ -36,7 +36,7 @@ final class TerminalPickBlock {
         LocalPlayer player = minecraft.player;
         ClientLevel level = minecraft.level;
         if (player == null || level == null || minecraft.gameMode == null || player.isSpectator()
-            || player.hasInfiniteMaterials() || minecraft.screen != null || !AutoCraftClient.canStartPickBlock()
+            || player.hasInfiniteMaterials() || minecraft.gui.screen() != null || !AutoCraftClient.canStartPickBlock()
             || !(minecraft.hitResult instanceof BlockHitResult hit) || hit.getType() != HitResult.Type.BLOCK) {
             return false;
         }
@@ -75,7 +75,7 @@ final class TerminalPickBlock {
             .whenComplete((snapshot, error) -> minecraft.execute(() -> {
                 if (awaitingStock != player) return;
                 awaitingStock = null;
-                if (minecraft.player != player || minecraft.level != level || minecraft.screen != null || minecraft.gameMode == null) {
+                if (minecraft.player != player || minecraft.level != level || minecraft.gui.screen() != null || minecraft.gameMode == null) {
                     return;
                 }
                 if (error != null || snapshot == null || !snapshot.complete() || snapshot.items().stream().anyMatch(stack -> ItemStack.isSameItemSameComponents(stack, target))

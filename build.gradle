@@ -12,7 +12,7 @@ version = project.mod_version
 group = project.maven_group
 
 base {
-    archivesName = "${project.mod_id}-mc26.1.2"
+    archivesName = "${project.mod_id}-mc26.4"
 }
 
 java {
@@ -57,15 +57,15 @@ if (localGameClasspath.isPresent()) {
     }
 
     dependencies {
-        compileOnly "dev.dubhe:anvilcraft-neoforge-26.1.2:${project.anvilcraft_version}"
-        compileOnly("dev.anvilcraft.lib:anvillib-ui-neoforge-26.1:${project.anvillib_ui_version}") {
+        compileOnly "dev.dubhe:anvilcraft-neoforge-26.4:${project.anvilcraft_version}"
+        compileOnly("dev.anvilcraft.lib:anvillib-ui-neoforge-26.4:${project.anvillib_ui_version}") {
             transitive = false
         }
-        compileOnly "dev.anvilcraft.lib:anvillib-multiblock-neoforge-26.1:${project.anvillib_ui_version}"
-        compileOnly "mezz.jei:jei-26.1.2-neoforge:${project.jei_version}"
+        compileOnly "dev.anvilcraft.lib:anvillib-multiblock-neoforge-26.4:${project.anvillib_ui_version}"
+        compileOnly "mezz.jei:jei-26.4-neoforge:${project.jei_version}"
 
-        runtimeOnly "dev.dubhe:anvilcraft-neoforge-26.1.2:${project.anvilcraft_version}"
-        runtimeOnly "mezz.jei:jei-26.1.2-neoforge:${project.jei_version}"
+        runtimeOnly "dev.dubhe:anvilcraft-neoforge-26.4:${project.anvilcraft_version}"
+        runtimeOnly "mezz.jei:jei-26.4-neoforge:${project.jei_version}"
     }
 }
 

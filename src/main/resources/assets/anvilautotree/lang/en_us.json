@@ -37,7 +37,7 @@
   "anvilautotree.error.too_complex": "The crafting chain is too complex, aborted",
   "anvilautotree.configuration.title": "AnvilCraft:AutoTree",
   "anvilautotree.configuration.section.anvilautotree.client.toml": "Client",
-  "anvilautotree.configuration.section.anvilautotree.common.toml": "Common",
+  "anvilautotree.configuration.section.anvilautotree.local.toml": "Local",
   "anvilautotree.configuration.craftTree": "Crafting tree window",
   "anvilautotree.configuration.craftTree.button": "Edit",
   "anvilautotree.configuration.craftTree.tooltip": "Size and position applied when the crafting tree opens.",

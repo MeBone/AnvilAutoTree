@@ -22,7 +22,7 @@ import net.minecraft.util.FormattedCharSequence;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.fml.ModList;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 /**
  * 悬浮在任意界面之上的合成树侧边栏。
@@ -216,14 +216,19 @@ public final class CraftTreeOverlay {
     private void initQuantityInput(int initialValue) {
         footer = null;
         quantityInput = new EditBox(Minecraft.getInstance().font, 0, 0, QUANTITY_WIDTH, BUTTON_HEIGHT,
-            Component.translatable("anvilautotree.gui.quantity_label"));
+            Component.translatable("anvilautotree.gui.quantity_label")) {
+            @Override
+            public void insertText(String text) {
+                if (text.chars().allMatch(c -> c >= '0' && c <= '9')) super.insertText(text);
+            }
+        };
         quantityInput.setMaxLength(4);
-        quantityInput.setFilter(value -> value.chars().allMatch(character -> character >= '0' && character <= '9'));
         quantityInput.setValue(Integer.toString(initialValue));
         quantityInput.setEditable(!layoutPreview);
         validQuantityInput = true;
         quantityInput.setResponder(value -> {
-            int number = value.isEmpty() ? 0 : Integer.parseInt(value);
+            int number = value.isEmpty() || !value.chars().allMatch(c -> c >= '0' && c <= '9')
+                ? 0 : Integer.parseInt(value);
             validQuantityInput = number >= 1 && number <= storageKind.maxOrderQuantity();
             quantityInput.setTextColor(validQuantityInput ? 0xFFECECF4 : 0xFFFF8989);
             if (validQuantityInput && number != quantity) {
@@ -285,17 +290,17 @@ public final class CraftTreeOverlay {
 
     boolean recipeChoicesKeyPressed(int key) {
         if (recipeChoices == null || !active()) return false;
-        if (key == GLFW.GLFW_KEY_ESCAPE) recipeChoices = null;
+        if (key == InputConstants.KEY_ESCAPE) recipeChoices = null;
         return true;
     }
 
     boolean treeShortcut(int key) {
         if (layoutPreview || !active() || recipeChoices != null || editingQuantity()) return false;
         switch (key) {
-            case GLFW.GLFW_KEY_F5 -> {
+            case InputConstants.KEY_F5 -> {
                 if (!planning) AutoCraftClient.refreshPlan();
             }
-            case GLFW.GLFW_KEY_HOME -> {
+            case InputConstants.KEY_HOME -> {
                 zoom = 1.0F;
                 focusedShortage = -1;
                 scrollY = 0.0D;
@@ -307,24 +312,25 @@ public final class CraftTreeOverlay {
         return true;
     }
 
-    public boolean quantityKeyPressed(int key, int scanCode, int modifiers) {
+    public boolean quantityKeyPressed(net.minecraft.client.input.KeyEvent event) {
+        int key = event.key();
         if (!editingQuantity()) {
             return false;
         }
         switch (key) {
-            case GLFW.GLFW_KEY_ESCAPE -> finishQuantityEdit();
-            case GLFW.GLFW_KEY_ENTER, GLFW.GLFW_KEY_KP_ENTER -> {
+            case InputConstants.KEY_ESCAPE -> finishQuantityEdit();
+            case InputConstants.KEY_RETURN, InputConstants.KEY_NUMPADENTER -> {
                 if (validQuantityInput) {
                     finishQuantityEdit();
                 }
             }
-            case GLFW.GLFW_KEY_SPACE -> {
+            case InputConstants.KEY_SPACE -> {
                 if (validQuantityInput) {
                     finishQuantityEdit();
                     tryConfirm(false);
                 }
             }
-            default -> quantityInput.keyPressed(new net.minecraft.client.input.KeyEvent(key, scanCode, modifiers));
+            default -> quantityInput.keyPressed(event);
         }
         return true;
     }
@@ -435,7 +441,7 @@ public final class CraftTreeOverlay {
         graphics.text(font, title, titleX, panelY + 12, INK, false);
         boolean closeHovered = inRect(mouseX, mouseY, closeX, panelY + PADDING, CLOSE_WIDTH, CLOSE_HEIGHT);
         if (minecraft.getResourceManager().getResource(CLOSE).isPresent()) {
-            graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, CLOSE, closeX, panelY + PADDING, 0, closeHovered ? CLOSE_HEIGHT : 0, CLOSE_WIDTH, CLOSE_HEIGHT, 18, 40);
+            graphics.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, CLOSE, closeX, panelY + PADDING, 0, closeHovered ? CLOSE_HEIGHT : 0, CLOSE_WIDTH, CLOSE_HEIGHT, 18, 40);
         } else {
             bevel(graphics, closeX, panelY + PADDING, CLOSE_WIDTH, CLOSE_HEIGHT,
                 closeHovered ? theme.hover() : SILVER, LIGHT_EDGE, DARK_EDGE);
@@ -544,7 +550,7 @@ public final class CraftTreeOverlay {
             return false;
         }
         Minecraft minecraft = Minecraft.getInstance();
-        return minecraft.screen != null && !isJeiScreen(minecraft.screen);
+        return minecraft.gui.screen() != null && !isJeiScreen(minecraft.gui.screen());
     }
 
     private void renderTree(GuiGraphicsExtractor graphics, int viewX, int viewY, int viewWidth, int viewHeight) {
@@ -618,7 +624,7 @@ public final class CraftTreeOverlay {
         }
         graphics.outline(position[0], position[1], NODE, NODE, index == focusedShortage ? 0xFFFFDF50 : borderColor(node));
         if (hasSlotTexture) {
-            graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, SLOT, position[0] + 1, position[1] + 1, 0, 0, 18, 18, 18, 18);
+            graphics.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, SLOT, position[0] + 1, position[1] + 1, 0, 0, 18, 18, 18, 18);
         } else {
             bevel(graphics, position[0] + 1, position[1] + 1, 18, 18, 0xFF8B8B8B, DARK_EDGE, LIGHT_EDGE);
         }
@@ -789,7 +795,7 @@ public final class CraftTreeOverlay {
         renderButton(graphics, font, structurePacking ? "anvilautotree.gui.structure_pack" : "anvilautotree.gui.confirm",
             footer.confirm(), mouseX, mouseY, !layoutPreview && confirmEnabled && validQuantityInput && !busy, false,
             0);
-        quantityInput.extractRenderState(graphics, mouseX, mouseY, 0);
+        quantityInput.extractRenderState(graphics);
         renderButton(graphics, font, onlyMissing ? "anvilautotree.gui.filter_all" : "anvilautotree.gui.filter_only",
             footer.filter(), mouseX, mouseY, !layoutPreview, onlyMissing, 1);
         renderButton(graphics, font, "anvilautotree.gui.cancel", footer.cancel(), mouseX, mouseY, !layoutPreview, false,
@@ -896,7 +902,7 @@ public final class CraftTreeOverlay {
      * 处理界面收到的鼠标按下（已由事件拦截层调用），返回是否消费该事件。
      */
     public boolean mousePressed(double mouseX, double mouseY, int button) {
-        if (button != 0) {
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) {
             return false;
         }
         if (!active()) {
@@ -1050,7 +1056,7 @@ public final class CraftTreeOverlay {
      * 避免把半截拖动传给下层的终端界面。</p>
      */
     public boolean mouseDragged(double mouseX, double mouseY, int button) {
-        if (button != 0) {
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) {
             return false;
         }
         if (resizing && active()) {
@@ -1134,7 +1140,7 @@ public final class CraftTreeOverlay {
      * 处理鼠标释放，返回是否消费该事件。
      */
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
-        if (button != 0) {
+        if (button != InputConstants.MOUSE_BUTTON_LEFT) {
             return false;
         }
         boolean consuming = pressConsumed || draggingPanel || draggingContent || draggingScrollX || draggingScrollY || resizing;

@@ -107,7 +107,7 @@ public final class StorageCraftingGrid {
         for (ItemStack stack : stacks) {
             if (stack.isEmpty()) continue;
             ItemStack leftover = storage.insert(stack.copy());
-            if (!leftover.isEmpty()) player.getInventory().placeItemBackInInventory(leftover);
+            if (!leftover.isEmpty()) player.getInventory().placeItemBackInInventory(leftover, net.minecraft.util.Prediction.SERVER_ONLY);
         }
     }
 

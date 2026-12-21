@@ -97,7 +97,7 @@ final class JeiAutoCraftButtons {
             }
             if (!input.isSimulate()) {
                 target.transfer().startPlan(target.menu(), layout.getRecipe(), layout.getRecipeSlotsView(), player, net.minecraft.client.Minecraft.getInstance().hasShiftDown());
-                if (runtime.get().getRecipesGui() instanceof Screen recipes && Minecraft.getInstance().screen == recipes) {
+                if (runtime.get().getRecipesGui() instanceof Screen recipes && Minecraft.getInstance().gui.screen() == recipes) {
                     recipes.onClose();
                 }
             }
@@ -141,7 +141,7 @@ final class JeiAutoCraftButtons {
             if (pos == null) return false;
             if (!input.isSimulate()) {
                 AutoCraftClient.plan(menu, pos, recipe, minecraft.player, null);
-                if (runtime.get().getRecipesGui() instanceof Screen recipes && minecraft.screen == recipes) recipes.onClose();
+                if (runtime.get().getRecipesGui() instanceof Screen recipes && minecraft.gui.screen() == recipes) recipes.onClose();
             }
             return true;
         }

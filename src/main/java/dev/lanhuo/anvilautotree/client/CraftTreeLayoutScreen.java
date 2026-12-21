@@ -10,7 +10,7 @@ import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Items;
-import org.lwjgl.glfw.GLFW;
+import com.mojang.blaze3d.platform.InputConstants;
 
 final class CraftTreeLayoutScreen extends Screen {
     private static final Identifier TERMINAL = Identifier.fromNamespaceAndPath(
@@ -52,13 +52,13 @@ final class CraftTreeLayoutScreen extends Screen {
     }
 
     @Override
-    public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractRenderState(GuiGraphicsExtractor graphics) {
         graphics.fill(0, 0, width, height, 0xFF272831);
         if (minecraft.getResourceManager().getResource(TERMINAL).isPresent()) {
-            graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, TERMINAL, (width - TERMINAL_WIDTH) / 2, (height - TERMINAL_HEIGHT) / 2,
+            graphics.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, TERMINAL, (width - TERMINAL_WIDTH) / 2, (height - TERMINAL_HEIGHT) / 2,
                 0, 0, TERMINAL_WIDTH, TERMINAL_HEIGHT, 512, 256);
         }
-        preview.render(graphics, mouseX, mouseY);
+        preview.render(graphics, graphics.mouseX(), graphics.mouseY());
         int toolbarY = positionToolbar();
         graphics.nextStratum();
         graphics.fill(0, toolbarY, width, toolbarY + TOOLBAR_HEIGHT, 0xEE20212A);
@@ -67,11 +67,11 @@ final class CraftTreeLayoutScreen extends Screen {
         if (hintY + font.lineHeight <= window.getY() || hintY >= window.getY() + window.getHeight()) {
             graphics.centeredText(font, Component.translatable("anvilautotree.layout.hint"), width / 2, hintY, 0xFFFFFFFF);
         }
-        super.extractRenderState(graphics, mouseX, mouseY, partialTick);
+        super.extractRenderState(graphics);
     }
 
     @Override
-    public void extractBackground(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+    public void extractBackground(GuiGraphicsExtractor graphics) {
         // The terminal preview is already the background for this screen.
     }
 
@@ -104,7 +104,7 @@ final class CraftTreeLayoutScreen extends Screen {
 
     @Override
     public boolean keyPressed(net.minecraft.client.input.KeyEvent event) {
-        if (event.key() == GLFW.GLFW_KEY_ENTER || event.key() == GLFW.GLFW_KEY_KP_ENTER) {
+        if (event.key() == InputConstants.KEY_RETURN || event.key() == InputConstants.KEY_NUMPADENTER) {
             saveLayout();
             return true;
         }
@@ -118,6 +118,6 @@ final class CraftTreeLayoutScreen extends Screen {
 
     @Override
     public void onClose() {
-        minecraft.setScreen(parent);
+        minecraft.gui.setScreen(parent);
     }
 }

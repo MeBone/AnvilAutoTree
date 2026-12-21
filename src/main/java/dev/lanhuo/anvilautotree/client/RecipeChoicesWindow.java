@@ -112,7 +112,7 @@ final class RecipeChoicesWindow {
 
     void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
         var mc = Minecraft.getInstance();
-        layout(mc.screen.width, mc.screen.height);
+        layout(mc.gui.screen().width, mc.gui.screen().height);
         var font = mc.font;
         graphics.nextStratum();
         graphics.fill(0, 0, screenWidth, screenHeight, 0x55000000);

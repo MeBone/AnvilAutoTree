@@ -191,7 +191,7 @@ final class StructurePacking {
                 for (var stack : removed) {
                     ItemStack remainder = access.insert(stack);
                     if (!remainder.isEmpty()) player.getInventory().add(remainder);
-                    if (!remainder.isEmpty()) player.drop(remainder, false);
+                    if (!remainder.isEmpty()) player.drop(remainder, false, net.minecraft.util.Prediction.SERVER_ONLY);
                 }
             }
         }

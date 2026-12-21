@@ -37,7 +37,7 @@
   "anvilautotree.error.too_complex": "合成链过于复杂，已中止",
   "anvilautotree.configuration.title": "AnvilCraft:AutoTree",
   "anvilautotree.configuration.section.anvilautotree.client.toml": "客户端",
-  "anvilautotree.configuration.section.anvilautotree.common.toml": "通用",
+  "anvilautotree.configuration.section.anvilautotree.local.toml": "本地",
   "anvilautotree.configuration.craftTree": "合成树窗口",
   "anvilautotree.configuration.craftTree.button": "编辑",
   "anvilautotree.configuration.craftTree.tooltip": "每次打开合成树时应用的窗口尺寸和位置。",

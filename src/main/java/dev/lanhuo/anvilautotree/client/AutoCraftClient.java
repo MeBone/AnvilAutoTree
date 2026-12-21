@@ -65,7 +65,7 @@ public final class AutoCraftClient {
 
     static void planPickBlock(UUID storageId, RecipeHolder<?> recipe, Player player) {
         plan(player.inventoryMenu, Either.right(storageId), recipe, player, null);
-        Minecraft.getInstance().setScreen(new CraftTreePickScreen());
+        Minecraft.getInstance().gui.setScreen(new CraftTreePickScreen());
     }
 
     static void onPickScreenClosed() {
@@ -262,7 +262,7 @@ public final class AutoCraftClient {
             return;
         }
         boolean gridFilled = payload.phase() == CraftResponsePayload.PHASE_GRID_FILLED;
-        if (payload.success() && (gridFilled || toGrid || pending.transfer() == null) && minecraft.screen instanceof
+        if (payload.success() && (gridFilled || toGrid || pending.transfer() == null) && minecraft.gui.screen() instanceof
             dev.dubhe.anvilcraft.client.gui.screen.StorageScreen screen && screen.getMenu() == pending.container()) {
             StorageScreenAccess.showCrafting(screen);
         }
@@ -291,8 +291,8 @@ public final class AutoCraftClient {
     private static void cancel() {
         clear();
         Minecraft minecraft = Minecraft.getInstance();
-        if (minecraft.screen instanceof CraftTreePickScreen) {
-            minecraft.setScreen(null);
+        if (minecraft.gui.screen() instanceof CraftTreePickScreen) {
+            minecraft.gui.setScreen(null);
         }
     }
 

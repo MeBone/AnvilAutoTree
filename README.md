@@ -4,8 +4,8 @@
 
 ## 1.1.1 适配版本
 
-- Minecraft 26.1.2，NeoForge 26.1.2.126，AnvilCraft 1.6.1+build.3242。
-- 使用配方界面时安装 JEI 29.54.0.123 及其前置 [MezzConfig 0.7.6](https://modrinth.com/mod/mezzconfig/version/lAPeodig)。MezzConfig GUI 是独立的可选组件。
+- Minecraft 26.4，NeoForge 26.4.0.34-beta，AnvilCraft 1.6.1+build.3231。
+- 使用配方界面时安装 JEI 32.5.0.16 及其前置 [MezzConfig 0.7.5](https://modrinth.com/mod/mezzconfig/version/orSEuevm)。MezzConfig GUI 是独立的可选组件。
 - 更新时先移走旧版 AutoTree，三个游戏版本的 JAR 只选一个。
 
 ## 1.1.0 合成树操作
@@ -29,11 +29,11 @@
 
 客户端窗口位置和大小可在 **AnvilCraft:AutoTree → 配置 → 客户端** 中拖动预览并保存。
 
-通用配置文件为 `config/anvilautotree-common.toml`。
+本地配置文件为 `config/anvilautotree-local.toml`，合成限制由服务端配置决定。
 
 | 配置项 | 默认值 | 说明 |
 | --- | ---: | --- |
-| `usePlayerInventory` | false | 允许合成树使用玩家物品栏里的材料，可在模组配置的「通用」页切换 |
+| `usePlayerInventory` | false | 允许合成树使用玩家物品栏里的材料，可在模组配置的「本地」页切换 |
 | `parallel` | 1024 | 超维每刻合成上限。潜影为超维的 1/12，板条箱为潜影的 1/12，向下取整，最低 1 次 |
 | `maxDepth` | 16 | 合成链最大深度 |
 | `maxSteps` | 256 | 单份合成计划的最大步骤数 |
