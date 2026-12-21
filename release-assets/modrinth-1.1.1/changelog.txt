@@ -1,0 +1,19 @@
+## 合成树优化与 26.4 适配
+
+- 新增 Minecraft 26.4 支持，同步适配三个版本的铁砧工艺 1.6.1 测试版。更新 1.21.1 的 JEI 收藏功能。
+- 在数量框上滚动鼠标滚轮，每次增减 1 件。按住 Shift 每次调整 8 件，按住 Ctrl 每次调整 64 件。
+- Shift + 左键点击「仅缺失 / 全部」可依次定位缺少的原料。按 F5 刷新库存预览，按 Home 回到根节点并恢复默认缩放。
+- 减少复杂合成链重复遍历配方的次数，跳过窗口外的物品和数量绘制。
+
+## Crafting tree improvements and Minecraft 26.4 support
+
+- Added Minecraft 26.4 support and updated all three builds for AnvilCraft 1.6.1 beta. Updated JEI bookmarking on 1.21.1.
+- Scroll over the quantity field to adjust the order by 1, hold Shift for 8 or Ctrl for 64.
+- Shift-click the filter button to cycle through missing ingredients. Press F5 to refresh the stock preview or Home to return to the root and reset zoom.
+- Reduced repeated recipe scans and skipped rendering items and counts outside the visible area.
+
+Minecraft 1.21.1 · NeoForge · Tested with AnvilCraft 1.6.1+build.3241
+
+Minecraft 26.1.2 · NeoForge · Tested with AnvilCraft 1.6.1+build.3242
+
+Minecraft 26.4 · NeoForge · Tested with AnvilCraft 1.6.1+build.3231

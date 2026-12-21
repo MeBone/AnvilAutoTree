@@ -27,7 +27,21 @@ public final class AutoCraftJeiPlugin implements IModPlugin {
     private static final ResourceLocation UID =
         ResourceLocation.fromNamespaceAndPath(AnvilAutoTree.MOD_ID, "jei_plugin");
     private static boolean recipeButtonRegistered;
-    private IJeiRuntime runtime;
+    private static IJeiRuntime runtime;
+
+    public static boolean bookmark(int key, int scanCode) {
+        var jei = runtime;
+        if (jei == null || !jei.getKeyMappings().getBookmark().isActiveAndMatches(
+            com.mojang.blaze3d.platform.InputConstants.getKey(key, scanCode))) return false;
+        var mc = net.minecraft.client.Minecraft.getInstance();
+        var window = mc.getWindow();
+        var stack = CraftTreeOverlay.LIVE.itemAt(
+            mc.mouseHandler.xpos() * window.getGuiScaledWidth() / window.getScreenWidth(),
+            mc.mouseHandler.ypos() * window.getGuiScaledHeight() / window.getScreenHeight());
+        if (stack.isEmpty()) return false;
+        jei.getIngredientManager().createTypedIngredient(stack, true).ifPresent(jei.getBookmarkManager()::add);
+        return true;
+    }
 
     static boolean hasRecipeButton() {
         return recipeButtonRegistered;
@@ -50,7 +64,7 @@ public final class AutoCraftJeiPlugin implements IModPlugin {
 
     @Override
     public void onRuntimeAvailable(IJeiRuntime runtime) {
-        this.runtime = runtime;
+        AutoCraftJeiPlugin.runtime = runtime;
     }
 
     @Override

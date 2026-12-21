@@ -47,14 +47,20 @@ neoForge {
 }
 
 dependencies {
-    compileOnly "dev.dubhe:anvilcraft-neoforge-1.21.1:${project.anvilcraft_version}"
-    compileOnly("dev.anvilcraft.lib:anvillib-ui-neoforge-1.21.1:${project.anvillib_ui_version}") {
-        transitive = false
-    }
-    compileOnly "mezz.jei:jei-1.21.1-neoforge:${project.jei_version}"
+    if (providers.gradleProperty('localModDir').isPresent()) {
+        def localMods = file(providers.gradleProperty('localModDir').get())
+        compileOnly fileTree(dir: localMods, include: '*.jar')
+        runtimeOnly fileTree(dir: localMods, include: ['anvilcraft-*.jar', 'jei-*.jar', 'mezz_config-*.jar'])
+    } else {
+        compileOnly "dev.dubhe:anvilcraft-neoforge-1.21.1:${project.anvilcraft_version}"
+        compileOnly("dev.anvilcraft.lib:anvillib-ui-neoforge-1.21.1:${project.anvillib_ui_version}") {
+            transitive = false
+        }
+        compileOnly "mezz.jei:jei-1.21.1-neoforge:${project.jei_version}"
 
-    runtimeOnly "dev.dubhe:anvilcraft-neoforge-1.21.1:${project.anvilcraft_version}"
-    runtimeOnly "mezz.jei:jei-1.21.1-neoforge:${project.jei_version}"
+        runtimeOnly "dev.dubhe:anvilcraft-neoforge-1.21.1:${project.anvilcraft_version}"
+        runtimeOnly "mezz.jei:jei-1.21.1-neoforge:${project.jei_version}"
+    }
 }
 
 tasks.withType(JavaCompile).configureEach {

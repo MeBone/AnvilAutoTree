@@ -51,6 +51,11 @@ public final class AutoCraftClientEvents {
 
     @SubscribeEvent
     public static void onKeyPressed(ScreenEvent.KeyPressed.Pre event) {
+        if (net.neoforged.fml.ModList.get().isLoaded("jei")
+            && dev.lanhuo.anvilautotree.compat.AutoCraftJeiPlugin.bookmark(event.getKeyCode(), event.getScanCode())) {
+            event.setCanceled(true);
+            return;
+        }
         if (CraftTreeOverlay.LIVE.recipeChoicesKeyPressed(event.getKeyCode())) {
             event.setCanceled(true);
             return;
@@ -59,14 +64,12 @@ public final class AutoCraftClientEvents {
             event.setCanceled(true);
             return;
         }
-        if (event.getKeyCode() != GLFW.GLFW_KEY_SPACE) {
-            return;
-        }
         GuiEventListener focus = event.getScreen().getFocused();
         while (focus instanceof ContainerEventHandler container) {
             focus = container.getFocused();
         }
-        if (!(focus instanceof EditBox) && CraftTreeOverlay.LIVE.confirmFromKey()) {
+        if (!(focus instanceof EditBox) && (CraftTreeOverlay.LIVE.treeShortcut(event.getKeyCode())
+            || (event.getKeyCode() == GLFW.GLFW_KEY_SPACE && CraftTreeOverlay.LIVE.confirmFromKey()))) {
             event.setCanceled(true);
         }
     }

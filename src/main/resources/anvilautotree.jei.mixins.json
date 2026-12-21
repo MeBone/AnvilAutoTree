@@ -5,8 +5,7 @@
   "compatibilityLevel": "JAVA_21",
   "plugin": "dev.lanhuo.anvilautotree.mixin.AutoCraftMixinPlugin",
   "client": [
-    "JeiRecipeTransferManagerMixin",
-    "JeiBookmarkInputMixin"
+    "JeiRecipeTransferManagerMixin"
   ],
   "injectors": {
     "defaultRequire": 1
