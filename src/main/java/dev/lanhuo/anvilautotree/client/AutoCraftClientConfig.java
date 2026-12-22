@@ -49,29 +49,24 @@ public final class AutoCraftClientConfig {
                 : new ConfigurationScreen.ConfigurationSectionScreen(root, type, config, title)));
     }
 
+    // Keep the legacy TOML key registered, but do not pin future orders to old stock.
+    private static final LinkedHashMap<String, Identifier> choices = new LinkedHashMap<>();
+
     static LinkedHashMap<String, Identifier> recipePreferences() {
-        var preferences = new LinkedHashMap<String, Identifier>();
-        for (String entry : RECIPE_PREFERENCES.get()) {
-            int separator = entry.indexOf('=');
-            if (separator <= 0 || separator > 512) continue;
-            var id = Identifier.tryParse(entry.substring(separator + 1));
-            if (id != null && preferences.size() < RecipePreference.MAX_ENTRIES) {
-                preferences.put(entry.substring(0, separator), id);
-            }
-        }
-        return preferences;
+        return new LinkedHashMap<>(choices);
     }
 
-    static void saveRecipePreference(String key, Identifier selection) {
-        var preferences = recipePreferences();
-        preferences.remove(key);
+    static void clearRecipePreferences() {
+        choices.clear();
+    }
+
+    static void saveRecipePreference(java.util.List<String> keys, Identifier selection) {
+        var preferences = choices;
+        keys.forEach(preferences::remove);
         if (selection != null) {
             if (preferences.size() >= RecipePreference.MAX_ENTRIES) preferences.pollFirstEntry();
-            preferences.put(key, selection);
+            preferences.put(keys.getFirst(), selection);
         }
-        RECIPE_PREFERENCES.set(preferences.entrySet().stream()
-            .map(entry -> entry.getKey() + "=" + entry.getValue()).toList());
-        SPEC.save();
     }
 
     static Rect2i currentLayout() {

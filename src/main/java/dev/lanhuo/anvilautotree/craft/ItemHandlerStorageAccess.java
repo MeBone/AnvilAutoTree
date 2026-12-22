@@ -23,6 +23,12 @@ public final class ItemHandlerStorageAccess implements StorageAccess {
     public java.util.UUID fluidStorageId() { return fluidStorageId; }
 
     @Override
+    public java.util.stream.Stream<ItemStack> stockedItems() {
+        return java.util.stream.IntStream.range(0, handler.size()).filter(i -> handler.getAmountAsLong(i) > 0)
+            .mapToObj(i -> handler.getResource(i).toStack());
+    }
+
+    @Override
     public long count(ItemStack proto) {
         return handler.count(ItemResource.of(proto));
     }

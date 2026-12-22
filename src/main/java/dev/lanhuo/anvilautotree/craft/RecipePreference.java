@@ -21,6 +21,27 @@ public final class RecipePreference {
         return "ingredient/" + recipe + "/" + slot;
     }
 
+
+    // All occurrences of the same ingredient share one preference, including legacy per-slot settings.
+    public static java.util.List<Integer> group(Recipe<?> recipe, int slot) {
+        var inputs = RecipeData.ingredients(recipe);
+        var selected = inputs.get(slot);
+        var slots = new java.util.ArrayList<Integer>();
+        for (int i = 0; i < inputs.size(); i++) {
+            if (inputs.get(i).equals(selected)) slots.add(i);
+        }
+        return slots;
+    }
+
+    public static Identifier preferred(java.util.Map<String, Identifier> preferences, Identifier id,
+                                       java.util.List<Integer> group) {
+        for (var slot : group) {
+            var chosen = preferences.get(ingredient(id, slot));
+            if (chosen != null) return chosen;
+        }
+        return null;
+    }
+
     public static boolean supports(Recipe<?> recipe) {
         return !recipe.isSpecial() && (recipe instanceof ShapedRecipe || recipe instanceof ShapelessRecipe
             || recipe instanceof StonecutterRecipe);
