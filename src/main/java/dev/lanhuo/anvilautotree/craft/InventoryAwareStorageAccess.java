@@ -24,6 +24,13 @@ public final class InventoryAwareStorageAccess implements StorageAccess {
     public java.util.UUID fluidStorageId() { return delegate.fluidStorageId(); }
 
     @Override
+    public java.util.stream.Stream<ItemStack> stockedItems() {
+        var inventory = player.getInventory();
+        return java.util.stream.Stream.concat(delegate.stockedItems(), java.util.stream.IntStream
+            .range(0, inventory.getContainerSize()).mapToObj(inventory::getItem).filter(s -> !s.isEmpty()));
+    }
+
+    @Override
     public long count(ItemStack stack) {
         return this.delegate.count(stack) + this.countInInventory(stack);
     }

@@ -13,6 +13,10 @@ public interface StorageAccess {
 
     long count(ItemStack proto);
 
+    default java.util.stream.Stream<ItemStack> stockedItems() {
+        return java.util.stream.Stream.empty();
+    }
+
     /**
      * 提取指定物品，返回实际提取数量。
      *

@@ -97,7 +97,7 @@ public final class StorageRecipeTransfer<C extends AbstractContainerMenu, R> imp
     public IRecipeTransferError transferRecipe(
         C menu, R recipe, IRecipeSlotsView slots, Player player, boolean maxTransfer, boolean doTransfer
     ) {
-        if (AutoCraftJeiPlugin.hasRecipeButton() || !(recipe instanceof RecipeHolder<?> holder)) {
+        if (!AutoCraftClient.serverSupportsCrafting() || AutoCraftJeiPlugin.hasRecipeButton() || !(recipe instanceof RecipeHolder<?> holder)) {
             return delegate.transferRecipe(menu, recipe, slots, player, maxTransfer, doTransfer);
         }
         var check = delegate.transferRecipe(menu, recipe, slots, player, maxTransfer, false);

@@ -36,12 +36,15 @@ public final class CraftJob {
     private int stepIndex;
     private int craftsInStep;
     private boolean failed;
+    private Component failure;
+    private final List<SmithingWork.Guard> smithingGuards;
 
     public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind, int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
                     BiPredicate<ItemStack, Integer> gridDelivery, boolean fillIngredients) {
         this.player = player;
         this.storage = storage;
         this.steps = List.copyOf(steps);
+        this.smithingGuards = steps.stream().map(CraftStep::smithing).filter(java.util.Objects::nonNull).toList();
         this.kind = kind;
         this.requestId = requestId;
         this.quantity = quantity;
@@ -55,7 +58,15 @@ public final class CraftJob {
      * 推进至多 {@code budget} 次合成，返回实际消耗的次数。
      */
     public long tick(long budget) {
-        long used = 0L;
+        if (stepIndex == 0 && craftsInStep == 0) {
+            for (var guard : smithingGuards) {
+                if ((failure = guard.validate(storage)) != null) {
+                    failed = true;
+                    return 0;
+                }
+            }
+        }
+        long used = 0;
         while (this.stepIndex < this.steps.size() && used < budget) {
             CraftStep step = this.steps.get(this.stepIndex);
             int remaining = step.crafts() - this.craftsInStep;
@@ -102,6 +113,10 @@ public final class CraftJob {
         Component message = this.failed
             ? Component.translatable("anvilautotree.status.failed")
             : Component.translatable(this.quantity > 1 ? "anvilautotree.status.batch_done" : "anvilautotree.status.done");
+        if (failure != null) message = failure;
+        if (!failed && !steps.isEmpty() && steps.getLast().smithing() != null) {
+            message = Component.translatable("anvilautotree.status.batch_done");
+        }
         if (!this.failed && packing != null) {
             Component error = packing.get();
             this.failed = error != null;
@@ -137,6 +152,7 @@ public final class CraftJob {
     }
 
     private boolean execute(CraftStep step, int crafts) {
+        if (step.smithing() != null && (failure = step.smithing().validate(storage)) != null) return false;
         List<ItemStack> consumed = new ArrayList<>(step.ingredients().size());
         for (IngredientChoice ingredient : step.ingredients()) {
             long needed = (long) ingredient.perCraft() * crafts;
@@ -161,7 +177,7 @@ public final class CraftJob {
                 for (var stack : consumed) deliverOutput(stack, stack.getCount(), false);
                 return false;
             }
-        } else {
+        } else if (step.smithing() == null) {
             for (var ingredient : step.ingredients()) {
                 var remainder = ingredient.key().proto().getCraftingRemainingItem();
                 if (!remainder.isEmpty()) deliverOutput(remainder, remainder.getCount() * ingredient.perCraft() * crafts, false);
@@ -176,7 +192,7 @@ public final class CraftJob {
      */
     private void insertOutput(CraftStep step, int crafts) {
         int count = step.output().getCount() * crafts;
-        boolean finalStep = this.stepIndex == this.steps.size() - 1;
+        boolean finalStep = step.finalOutput();
         if (this.gridDelivery != null && finalStep) {
             this.pendingOutput += count;
             return;

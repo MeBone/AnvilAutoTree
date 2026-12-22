@@ -5,6 +5,9 @@ import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.Multiblock4DRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockConversionRecipe;
 import dev.lanhuo.anvilautotree.client.AutoCraftClient;
+import dev.lanhuo.anvilautotree.craft.SmithingWork;
+import dev.lanhuo.anvilautotree.craft.RecipePreference;
+import dev.dubhe.anvilcraft.integration.jei.category.FrostSmithingCategory;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.gui.builder.ITooltipBuilder;
@@ -52,12 +55,22 @@ final class JeiAutoCraftButtons {
             @Override
             public <R> IIconButtonController createButtonController(IRecipeLayoutDrawable<R> layout) {
                 var type = layout.getRecipeCategory().getRecipeType();
+                if (layout.getRecipe() instanceof FrostSmithingCategory.Display frost) {
+                    var level = Minecraft.getInstance().level;
+                    var recipes = level == null ? null : level.getRecipeManager().getRecipes();
+                    if (recipes == null) return null;
+                    var matched = recipes.stream().filter(h -> h.value().equals(frost.recipe())).findFirst();
+                    return matched.isPresent() ? new DirectButton(matched.get(), runtime, layout) : null;
+                }
                 if (!(layout.getRecipe() instanceof RecipeHolder<?> holder)) {
                     return null;
                 }
                 if (holder.value() instanceof MultiblockRecipe || holder.value() instanceof MultiblockConversionRecipe
                     || holder.value() instanceof Multiblock4DRecipe) {
-                    return new StructureButton(holder, runtime);
+                    return new DirectButton(holder, runtime, layout);
+                }
+                if (SmithingWork.supports(holder.value())) {
+                    return new DirectButton(holder, runtime, layout);
                 }
                 if (!type.equals(RecipeTypes.CRAFTING) && !type.equals(RecipeTypes.STONECUTTING)) {
                     return null;
@@ -106,7 +119,7 @@ final class JeiAutoCraftButtons {
 
         private Target<R> target() {
             IJeiRuntime jei = runtime.get();
-            if (jei == null || Minecraft.getInstance().player == null
+            if (jei == null || !AutoCraftClient.serverSupportsCrafting() || Minecraft.getInstance().player == null
                 || !(jei.getRecipesGui().getParentScreen().orElse(null) instanceof AbstractContainerScreen<?> screen)) {
                 return null;
             }
@@ -116,7 +129,7 @@ final class JeiAutoCraftButtons {
         }
     }
 
-    private record StructureButton(RecipeHolder<?> recipe, Supplier<IJeiRuntime> runtime) implements IIconButtonController {
+    private record DirectButton(RecipeHolder<?> recipe, Supplier<IJeiRuntime> runtime, IRecipeLayoutDrawable<?> layout) implements IIconButtonController {
         @Override
         public void initState(IButtonState state) {
             state.setIcon(PURPLE_PLUS);
@@ -138,7 +151,26 @@ final class JeiAutoCraftButtons {
             var pos = position(menu).orElse(null);
             if (pos == null) return false;
             if (!input.isSimulate()) {
-                AutoCraftClient.plan(menu, pos, recipe, minecraft.player, null);
+                if (SmithingWork.supports(recipe.value())) {
+                    var variants = new java.util.HashMap<String, net.minecraft.resources.ResourceLocation>();
+                    if (layout.getRecipe() instanceof FrostSmithingCategory.Display frost) {
+                        variants.put(SmithingWork.INPUT, RecipePreference.item(frost.input()));
+                        layout.getRecipeSlotsView().getSlotViews(mezz.jei.api.recipe.RecipeIngredientRole.OUTPUT).stream()
+                            .flatMap(slot -> slot.getDisplayedItemStack().stream()).findFirst()
+                            .ifPresent(s -> variants.put(SmithingWork.OUTPUT, RecipePreference.item(s)));
+                    } else if (recipe.value() instanceof net.minecraft.world.item.crafting.SmithingTrimRecipe trim) {
+                        for (var slot : layout.getRecipeSlotsView().getSlotViews(mezz.jei.api.recipe.RecipeIngredientRole.INPUT)) {
+                            slot.getDisplayedItemStack().ifPresent(s -> {
+                                if (trim.isBaseIngredient(s)) variants.put(SmithingWork.INPUT, RecipePreference.item(s));
+                                if (trim.isAdditionIngredient(s))
+                                    variants.put(SmithingWork.ADDITION, RecipePreference.item(s));
+                            });
+                        }
+                    }
+                    AutoCraftClient.planSmithing(menu, pos, recipe, minecraft.player, variants);
+                } else {
+                    AutoCraftClient.plan(menu, pos, recipe, minecraft.player, null);
+                }
                 if (runtime.get().getRecipesGui() instanceof Screen recipes && minecraft.screen == recipes) recipes.onClose();
             }
             return true;
@@ -146,17 +178,20 @@ final class JeiAutoCraftButtons {
 
         @Override
         public void getTooltips(ITooltipBuilder tooltip) {
-            tooltip.add(Component.translatable("anvilautotree.gui.structure_pack_hint"));
+            tooltip.add(Component.translatable("anvilautotree.jei.open_tree"));
         }
 
         private AbstractContainerMenu menu() {
             var jei = runtime.get();
-            return jei != null && jei.getRecipesGui().getParentScreen().orElse(null) instanceof AbstractContainerScreen<?> screen
+            return jei != null && AutoCraftClient.serverSupportsCrafting()
+                && jei.getRecipesGui().getParentScreen().orElse(null) instanceof AbstractContainerScreen<?> screen
                 ? screen.getMenu() : null;
         }
 
         private java.util.Optional<net.minecraft.core.BlockPos> position(AbstractContainerMenu menu) {
             var level = Minecraft.getInstance().level;
+            if (SmithingWork.supports(recipe.value())
+                && !(menu instanceof dev.dubhe.anvilcraft.client.gui.screen.StorageMenu)) return java.util.Optional.empty();
             return StorageRecipeTransfer.sourcePosition(menu).filter(pos -> level != null
                 && (!level.hasChunkAt(pos) || !(level.getBlockEntity(pos) instanceof
                     dev.dubhe.anvilcraft.block.entity.storage.LargeCrateBlockEntity)));

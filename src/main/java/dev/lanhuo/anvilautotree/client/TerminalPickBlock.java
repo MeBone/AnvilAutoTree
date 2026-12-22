@@ -1,5 +1,6 @@
 package dev.lanhuo.anvilautotree.client;
 
+import dev.lanhuo.anvilautotree.craft.RecipeData;
 import dev.dubhe.anvilcraft.client.rpc.StorageTerminalClientStub;
 import dev.dubhe.anvilcraft.client.rpc.TerminalJeiStorageCache;
 import dev.dubhe.anvilcraft.init.item.ModComponents;
@@ -103,11 +104,15 @@ final class TerminalPickBlock {
     private static boolean produces(ClientLevel level, Recipe<?> recipe, ItemStack target) {
         var registries = level.registryAccess();
         return switch (recipe) {
-            case ShapedRecipe ignored -> ItemStack.isSameItemSameComponents(recipe.getResultItem(registries), target);
-            case ShapelessRecipe ignored -> ItemStack.isSameItemSameComponents(recipe.getResultItem(registries), target);
-            case StonecutterRecipe ignored -> ItemStack.isSameItemSameComponents(recipe.getResultItem(registries), target);
-            case MultiblockRecipe ignored -> ItemStack.isSameItemSameComponents(recipe.getResultItem(registries), target);
-            case Multiblock4DRecipe ignored -> ItemStack.isSameItemSameComponents(recipe.getResultItem(registries), target);
+            case net.minecraft.world.item.crafting.SmithingTransformRecipe ignored ->
+                ItemStack.isSameItemSameComponents(RecipeData.result(recipe, level), target);
+            case dev.dubhe.anvilcraft.recipe.multiple.BaseMultipleToOneSmithingRecipe ignored ->
+                ItemStack.isSameItemSameComponents(RecipeData.result(recipe, level), target);
+            case ShapedRecipe ignored -> ItemStack.isSameItemSameComponents(RecipeData.result(recipe, level), target);
+            case ShapelessRecipe ignored -> ItemStack.isSameItemSameComponents(RecipeData.result(recipe, level), target);
+            case StonecutterRecipe ignored -> ItemStack.isSameItemSameComponents(RecipeData.result(recipe, level), target);
+            case MultiblockRecipe ignored -> ItemStack.isSameItemSameComponents(RecipeData.result(recipe, level), target);
+            case Multiblock4DRecipe ignored -> ItemStack.isSameItemSameComponents(RecipeData.result(recipe, level), target);
             case MultiblockConversionRecipe conversion -> MultiblockUtil.ingredientList(conversion.getOutputPattern(), registries)
                 .stream().anyMatch(stack -> ItemStack.isSameItemSameComponents(stack, target));
             default -> false;
