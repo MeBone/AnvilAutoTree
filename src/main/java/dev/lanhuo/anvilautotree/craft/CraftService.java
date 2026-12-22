@@ -58,9 +58,7 @@ public final class CraftService {
             fail(player, payload, "anvilautotree.error.unknown_recipe", kind);
             return;
         }
-        var original = found.get();
-        RecipeHolder<?> recipe = selectTarget(level, original, payload);
-        boolean stonecutter = recipe == original ? payload.stonecutter() : recipe.value() instanceof StonecutterRecipe;
+        RecipeHolder<?> recipe = found.get();
         boolean structureRecipe = recipe.value() instanceof IMultiblockRecipe;
         if (payload.quantity() < 1 || payload.quantity() > kind.maxOrderQuantity()) {
             String key = structureRecipe ? "anvilautotree.error.invalid_structure_quantity" : "anvilautotree.error.invalid_quantity";
@@ -74,7 +72,12 @@ public final class CraftService {
         }
         StorageAccess stock = new ItemHandlerStorageAccess(storage.getItems(),
             kind == StorageKind.HYPERDIMENSION ? storage.getId() : null);
-        var result = RecipeData.result(recipe.value(), level);
+        boolean smithing = SmithingWork.supports(recipe.value());
+        if (smithing && kind != StorageKind.HYPERDIMENSION) {
+            fail(player, payload, "anvilautotree.error.smithing_storage", kind);
+            return;
+        }
+        var result = recipe.value() instanceof dev.dubhe.anvilcraft.recipe.frost.IFrostSmithingRecipe ? ItemStack.EMPTY : RecipeData.result(recipe.value(), level);
         if (payload.pickBlock() && !result.isEmpty() && stock.count(result) > 0) {
             fail(player, payload, "anvilautotree.error.pick_stock", kind);
             return;
@@ -112,13 +115,12 @@ public final class CraftService {
             var icon = result.isEmpty() ? Items.SHULKER_BOX.getDefaultInstance() : result;
             plan = CraftPlanner.planStructure(level, access, recipe, icon, payload.quantity(), packing.materials(), payload.preferences());
         } else {
-            plan = CraftPlanner.plan(level, access, recipe, stonecutter, payload.quantity(),
+            var selection = CraftPlanner.select(level, access, recipe, payload.quantity(),
                 payload.pickBlock() || payload.quantity() > 1, payload.preferences());
-            if (payload.pickBlock() && !plan.isSuccess() && recipe == original
-                && !payload.preferences().containsKey(RecipePreference.recipe(result))) {
-                plan = tryPickAlternatives(level, access, recipe, result, payload, plan);
-            }
+            plan = selection.plan();
+            recipe = selection.recipe();
         }
+        var gridRecipe = recipe;
         if (!payload.execute()) {
             PacketDistributor.sendToPlayer(
                 player,
@@ -140,9 +142,7 @@ public final class CraftService {
             );
             return;
         }
-        boolean preferredInputs = !plan.gridInputs().isEmpty() && java.util.stream.IntStream.range(0, RecipeData.ingredients(recipe.value()).size())
-            .anyMatch(slot -> payload.preferences().containsKey(RecipePreference.ingredient(recipe.id().identifier(), slot)));
-        boolean fillIngredients = (!useInventory || recipe != original || preferredInputs) && !plan.gridInputs().isEmpty();
+        boolean fillIngredients = !plan.gridInputs().isEmpty();
         if (plan.steps().isEmpty() && packing == null && !fillIngredients) {
             PacketDistributor.sendToPlayer(
                 player,
@@ -156,7 +156,7 @@ public final class CraftService {
         }
         if (payload.toGrid()) {
             CraftStep output = plan.steps().getLast();
-            if (!placeInGrid(player, payload, output.output(), output.totalOutput().getCount(), true)) {
+            if (!placeInGrid(player, payload, output.output(), Math.toIntExact(plan.tree().required()), true)) {
                 fail(player, payload, "anvilautotree.error.batch_grid_space", kind);
                 return;
             }
@@ -169,37 +169,10 @@ public final class CraftService {
                     return Component.translatable("anvilautotree.error.storage_changed");
                 }
                 return fillIngredients
-                    ? fillGridIngredients(player, sourcePos, finalizedPlan, recipe, access, stonecutter)
+                    ? fillGridIngredients(player, sourcePos, finalizedPlan, gridRecipe, access, gridRecipe.value() instanceof StonecutterRecipe)
                     : structure.finish(player, sourcePos, access);
             }, payload.toGrid() ? (output, count) -> placeInGrid(player, payload, output, count, false) : null, fillIngredients));
         PacketDistributor.sendToPlayer(player, CraftResponsePayload.accepted(payload.requestId()));
-    }
-
-    private static CraftPlan tryPickAlternatives(ServerLevel level, StorageAccess access, RecipeHolder<?> original,
-                                                 ItemStack result, CraftRequestPayload payload, CraftPlan initial) {
-        if (result.isEmpty()) return initial;
-        var alternatives = level.recipeAccess().getRecipes().stream()
-            .filter(holder -> !holder.id().identifier().equals(original.id()) && RecipePreference.supports(holder.value())
-                && ItemStack.isSameItemSameComponents(RecipeData.result(holder.value(), level), result))
-            .sorted(java.util.Comparator.comparing(RecipeHolder::id)).toList();
-        CraftPlan display = initial;
-        for (var candidate : alternatives) {
-            var plan = CraftPlanner.plan(level, access, candidate, candidate.value() instanceof StonecutterRecipe,
-                payload.quantity(), true, payload.preferences());
-            if (plan.isSuccess()) return plan;
-            if (display.tree() == null && plan.tree() != null) display = plan;
-        }
-        return display;
-    }
-
-    private static RecipeHolder<?> selectTarget(ServerLevel level, RecipeHolder<?> original, CraftRequestPayload payload) {
-        if (!RecipePreference.supports(original.value())) return original;
-        ItemStack result = RecipeData.result(original.value(), level);
-        var preferred = payload.preferences().get(RecipePreference.recipe(result));
-        return preferred == null ? original : level.recipeAccess().byKey(RecipeData.key(preferred))
-            .filter(holder -> RecipePreference.supports(holder.value()) && ItemStack.isSameItemSameComponents(
-                RecipeData.result(holder.value(), level), result))
-            .orElse(original);
     }
 
     private static Component fillGridIngredients(ServerPlayer player, net.minecraft.core.BlockPos pos,

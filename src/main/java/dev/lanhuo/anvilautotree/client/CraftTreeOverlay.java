@@ -92,6 +92,7 @@ public final class CraftTreeOverlay {
     );
     private Theme theme = HYPERDIMENSION;
     private boolean structurePacking;
+    private boolean smithing;
     private boolean pickBlock;
     private StorageKind storageKind = StorageKind.HYPERDIMENSION;
 
@@ -186,6 +187,7 @@ public final class CraftTreeOverlay {
         IntConsumer changeQuantity, Consumer<Boolean> confirm, Runnable cancel
     ) {
         structurePacking = false;
+        smithing = false;
         pickBlock = false;
         storageKind = kind;
         onQuantityChanged = changeQuantity;
@@ -237,7 +239,26 @@ public final class CraftTreeOverlay {
         });
     }
 
+    boolean canRefresh() {
+        return active() && !layoutPreview && !planning && recipeChoices == null && !editingQuantity();
+    }
+
+    private boolean sameTree(List<CraftNodePayload> other) {
+        if (other.size() != nodes.size()) return false;
+        for (int i = 0; i < nodes.size(); i++) {
+            var a = nodes.get(i);
+            var b = other.get(i);
+            if (a.parent() != b.parent() || a.required() != b.required() || a.stored() != b.stored()
+                || a.crafts() != b.crafts() || a.missing() != b.missing() || !a.recipeId().equals(b.recipeId())
+                || !ItemStack.matches(a.stack(), b.stack())) return false;
+        }
+        return true;
+    }
+
     public void updatePlan(List<CraftNodePayload> payloads, Component message, boolean canConfirm, StorageKind kind, int quantity) {
+        if (!planning && root >= 0 && storageKind == kind && this.quantity == quantity
+            && confirmEnabled == canConfirm && java.util.Objects.equals(status, message) && sameTree(payloads)) return;
+        focusedShortage = -1;
         boolean hadTree = root >= 0;
         boolean wasFiltered = onlyMissing;
         nodes = List.copyOf(payloads);
@@ -267,7 +288,8 @@ public final class CraftTreeOverlay {
         }
     }
 
-    void setDelivery(boolean structurePacking, boolean pickBlock) {
+    void setDelivery(boolean structurePacking, boolean pickBlock, boolean smithing) {
+        this.smithing = smithing;
         this.structurePacking = structurePacking;
         this.pickBlock = pickBlock;
     }
@@ -832,7 +854,7 @@ public final class CraftTreeOverlay {
                 structurePacking
                     ? (pickBlock ? "anvilautotree.gui.structure_inventory_hint" : "anvilautotree.gui.structure_pack_hint")
                     : (pickBlock ? "anvilautotree.gui.pick_hint"
-                        : quantity > 1 ? "anvilautotree.gui.batch_hint" : "anvilautotree.gui.confirm_hint")), mouseX, mouseY);
+                        : smithing || quantity > 1 ? "anvilautotree.gui.batch_hint" : "anvilautotree.gui.confirm_hint")), mouseX, mouseY);
         }
     }
 

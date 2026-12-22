@@ -16,7 +16,17 @@ import net.minecraft.world.item.ItemStack;
  * @param recipeId 配方标识，仅用于日志与提示
  */
 public record CraftStep(List<IngredientChoice> ingredients, ItemStack output, int crafts, boolean stonecutter, Identifier recipeId,
-                        FluidFill fill) {
+                        FluidFill fill, SmithingWork.Guard smithing, boolean finalOutput) {
+    public CraftStep(List<IngredientChoice> ingredients, ItemStack output, int crafts, boolean stonecutter,
+                     Identifier recipeId, FluidFill fill, SmithingWork.Guard smithing) {
+        this(ingredients, output, crafts, stonecutter, recipeId, fill, smithing, false);
+    }
+
+    public CraftStep(List<IngredientChoice> ingredients, ItemStack output, int crafts, boolean stonecutter,
+                     Identifier recipeId, FluidFill fill) {
+        this(ingredients, output, crafts, stonecutter, recipeId, fill, null);
+    }
+
     public CraftStep(List<IngredientChoice> ingredients, ItemStack output, int crafts, boolean stonecutter, Identifier recipeId) {
         this(ingredients, output, crafts, stonecutter, recipeId, null);
     }

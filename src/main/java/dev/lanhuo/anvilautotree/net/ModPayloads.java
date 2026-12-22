@@ -17,7 +17,7 @@ public final class ModPayloads {
     }
 
     public static void register(RegisterPayloadHandlersEvent event) {
-        PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION);
+        PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION).optional();
         registrar.playToServer(CraftRequestPayload.TYPE, CraftRequestPayload.STREAM_CODEC, ModPayloads::handleRequest);
         registrar.playToClient(CraftResponsePayload.TYPE, CraftResponsePayload.STREAM_CODEC, ModPayloads::handleResponse);
     }

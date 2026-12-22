@@ -27,7 +27,10 @@ final class RecipeChoicesWindow {
     private int screenWidth;
     private int screenHeight;
 
-    private RecipeChoicesWindow(List<Choice> choices) {
+    private final java.util.Map<String, List<String>> grouped;
+
+    private RecipeChoicesWindow(List<Choice> choices, java.util.Map<String, List<String>> grouped) {
+        this.grouped = grouped;
         this.choices = choices;
         renderer = ModList.get().isLoaded("anvillib_ui") ? new AnvilLibWindow(Math.min(8, choices.size())) : null;
     }
@@ -39,26 +42,34 @@ final class RecipeChoicesWindow {
         if (manager == null) return null;
         var preferences = AutoCraftClientConfig.recipePreferences();
         var choices = new ArrayList<Choice>();
+        var grouped = new java.util.HashMap<String, List<String>>();
         var parentRecipe = parent.recipeId().map(RecipeData::key).map(manager::byKey).orElse(null);
         if (parentRecipe != null && RecipePreference.supports(parentRecipe.value())) {
             var ingredients = RecipeData.ingredients(parentRecipe.value());
             for (int slot = 0; slot < ingredients.size(); slot++) {
+                var slots = RecipePreference.group(parentRecipe.value(), slot);
+                if (slots.getFirst() != slot) continue;
                 var options = new LinkedHashMap<Identifier, ItemStack>();
                 for (var item : ingredients.get(slot).stream().flatMap(ingredient -> RecipeData.options(ingredient, level).stream()).toList()) {
                     options.putIfAbsent(RecipePreference.item(item), item);
                 }
                 if (options.size() < 2 || !options.containsKey(RecipePreference.item(child.stack()))) continue;
                 String key = RecipePreference.ingredient(parentRecipe.id().identifier(), slot);
-                Component group = Component.translatable("anvilautotree.alternatives.slot", parent.stack().getHoverName(), slot + 1);
-                choices.add(automatic(key, group, preferences.get(key)));
+                var selected = RecipePreference.preferred(preferences, parentRecipe.id().identifier(), slots);
+                var keys = slots.stream().map(i -> RecipePreference.ingredient(parentRecipe.id().identifier(), i)).toList();
+                grouped.put(key, keys);
+                Component group = slots.size() == 1
+                    ? Component.translatable("anvilautotree.alternatives.slot", parent.stack().getHoverName(), slot + 1)
+                    : Component.translatable("anvilautotree.alternatives.group", parent.stack().getHoverName(), slots.size());
+                choices.add(automatic(key, group, selected));
                 options.forEach((id, stack) -> choices.add(new Choice(key, id, List.of(stack),
-                    stack.getHoverName(), group, id.equals(preferences.get(key)))));
+                    stack.getHoverName(), group, id.equals(selected))));
             }
         }
 
         addRecipes(choices, child, manager.values(), level, preferences);
         if (parent.parent() < 0) addRecipes(choices, parent, manager.values(), level, preferences);
-        return choices.isEmpty() ? null : new RecipeChoicesWindow(choices);
+        return choices.isEmpty() ? null : new RecipeChoicesWindow(choices, grouped);
     }
 
     private static void addRecipes(List<Choice> choices, CraftNodePayload node, java.util.Collection<RecipeHolder<?>> recipes,
@@ -150,7 +161,7 @@ final class RecipeChoicesWindow {
         for (int index = 0; index < rows; index++) {
             if (inside(x, y, row(index))) {
                 var choice = choices.get(offset + index);
-                AutoCraftClient.selectRecipePreference(choice.key(), choice.id());
+                AutoCraftClient.selectRecipePreference(grouped.getOrDefault(choice.key(), List.of(choice.key())), choice.id());
                 return true;
             }
         }

@@ -46,6 +46,7 @@ public final class AutoCraftClient {
     private static int requestSequence;
     private static int requestId;
     private static int previewDelay;
+    private static int refreshTicks;
     private static int replayDelay = -1;
     private static int replayAttempts;
     private static int waitTicks = -1;
@@ -60,11 +61,16 @@ public final class AutoCraftClient {
         Player player,
         Predicate<Player> transfer
     ) {
-        plan(container, Either.left(sourcePos), recipe, player, transfer);
+        plan(container, Either.left(sourcePos), recipe, player, transfer, java.util.Map.of());
+    }
+
+    public static void planSmithing(AbstractContainerMenu container, BlockPos sourcePos, RecipeHolder<?> recipe,
+                                    Player player, java.util.Map<String, net.minecraft.resources.Identifier> variants) {
+        plan(container, Either.left(sourcePos), recipe, player, null, java.util.Map.copyOf(variants));
     }
 
     static void planPickBlock(UUID storageId, RecipeHolder<?> recipe, Player player) {
-        plan(player.inventoryMenu, Either.right(storageId), recipe, player, null);
+        plan(player.inventoryMenu, Either.right(storageId), recipe, player, null, java.util.Map.of());
         Minecraft.getInstance().gui.setScreen(new CraftTreePickScreen());
     }
 
@@ -72,8 +78,15 @@ public final class AutoCraftClient {
         if (pending != null && pending.pickBlock()) clear();
     }
 
+    /** Do not intercept JEI or pick-block on servers without AutoTree. */
+    public static boolean serverSupportsCrafting() {
+        var connection = Minecraft.getInstance().getConnection();
+        return connection != null && (Minecraft.getInstance().hasSingleplayerServer()
+            || (connection.hasChannel(CraftRequestPayload.TYPE) && connection.hasChannel(CraftResponsePayload.TYPE)));
+    }
+
     static boolean canStartPickBlock() {
-        return pending == null;
+        return pending == null && serverSupportsCrafting();
     }
 
     private static void plan(
@@ -81,7 +94,8 @@ public final class AutoCraftClient {
         Either<BlockPos, UUID> source,
         RecipeHolder<?> recipe,
         Player player,
-        Predicate<Player> transfer
+        Predicate<Player> transfer,
+        java.util.Map<String, net.minecraft.resources.Identifier> variants
     ) {
         if (pending != null) {
             if (confirmed || (pending.container() == container && pending.recipe().id().equals(recipe.id()) && !planFailed)) {
@@ -89,13 +103,14 @@ public final class AutoCraftClient {
             }
             clear();
         }
-        pending = new Pending(container, transfer, recipe, source);
+        pending = new Pending(container, transfer, recipe, source, variants);
         requestId = ++requestSequence;
         sendPlan();
         player.sendOverlayMessage(Component.translatable("anvilautotree.status.planning"));
     }
 
     private static void sendPlan() {
+        refreshTicks = 30;
         waitTicks = PLAN_TIMEOUT;
         sendRequest(Optional.empty());
     }
@@ -108,9 +123,9 @@ public final class AutoCraftClient {
         replan();
     }
 
-    static void selectRecipePreference(String key, Identifier selection) {
+    static void selectRecipePreference(java.util.List<String> keys, Identifier selection) {
         if (pending == null || confirmed) return;
-        AutoCraftClientConfig.saveRecipePreference(key, selection);
+        AutoCraftClientConfig.saveRecipePreference(keys, selection);
         replan();
     }
 
@@ -128,9 +143,17 @@ public final class AutoCraftClient {
     }
 
     private static void sendRequest(Optional<UUID> storageId) {
+        if (!serverSupportsCrafting()) {
+            cancel();
+            return;
+        }
+        var choices = AutoCraftClientConfig.recipePreferences();
+        while (choices.size() + pending.variants().size() > dev.lanhuo.anvilautotree.craft.RecipePreference.MAX_ENTRIES)
+            choices.pollFirstEntry();
+        choices.putAll(pending.variants());
         ClientPacketDistributor.sendToServer(new CraftRequestPayload(
             pending.source(), pending.recipe().id().identifier(), pending.recipe().value() instanceof StonecutterRecipe,
-            storageId, quantity, requestId, toGrid, AutoCraftClientConfig.recipePreferences()
+            storageId, quantity, requestId, toGrid, choices
         ));
     }
 
@@ -177,6 +200,11 @@ public final class AutoCraftClient {
     public static void tick() {
         if (pending == null) {
             return;
+        }
+        if (!confirmed && previewDelay == 0 && waitTicks < 0 && CraftTreeOverlay.LIVE.canRefresh()
+            && --refreshTicks <= 0) {
+            requestId = ++requestSequence;
+            sendPlan();
         }
         if (previewDelay > 0 && --previewDelay == 0) {
             sendPlan();
@@ -240,11 +268,9 @@ public final class AutoCraftClient {
             CraftTreeOverlay.LIVE.show(payload.tree(), message, canConfirm, payload.storage().kind(), quantity,
                 AutoCraftClient::changeQuantity, AutoCraftClient::confirm, AutoCraftClient::cancel);
         }
-        CraftTreeOverlay.LIVE.setDelivery(pending.recipe().value() instanceof IMultiblockRecipe, pending.pickBlock());
-        if (!payload.success()) {
-            // 失败时没有可执行的作业：标记为已结束，玩家补好材料后再点「+」会重新规划。
-            planFailed = true;
-        }
+        CraftTreeOverlay.LIVE.setDelivery(pending.recipe().value() instanceof IMultiblockRecipe, pending.pickBlock(),
+            dev.lanhuo.anvilautotree.craft.SmithingWork.supports(pending.recipe().value()));
+        planFailed = !payload.success();
     }
 
     private static void handleDone(CraftResponsePayload payload) {
@@ -262,7 +288,7 @@ public final class AutoCraftClient {
             return;
         }
         boolean gridFilled = payload.phase() == CraftResponsePayload.PHASE_GRID_FILLED;
-        if (payload.success() && (gridFilled || toGrid || pending.transfer() == null) && minecraft.gui.screen() instanceof
+        if (payload.success() && (gridFilled || toGrid || pending.recipe().value() instanceof IMultiblockRecipe) && minecraft.gui.screen() instanceof
             dev.dubhe.anvilcraft.client.gui.screen.StorageScreen screen && screen.getMenu() == pending.container()) {
             StorageScreenAccess.showCrafting(screen);
         }
@@ -281,7 +307,12 @@ public final class AutoCraftClient {
         if (pending == null || confirmed || minecraft.player == null || plannedStorage.isEmpty()) {
             return;
         }
+        if (!serverSupportsCrafting()) {
+            cancel();
+            return;
+        }
         confirmed = true;
+        requestId = ++requestSequence;
         toGrid = sendToGrid;
         sendRequest(plannedStorage);
         waitTicks = JOB_TIMEOUT;
@@ -299,6 +330,7 @@ public final class AutoCraftClient {
     private static void clear() {
         CraftTreeOverlay.LIVE.hide();
         pending = null;
+        AutoCraftClientConfig.clearRecipePreferences();
         plannedStorage = Optional.empty();
         planFailed = false;
         confirmed = false;
@@ -314,7 +346,8 @@ public final class AutoCraftClient {
         AbstractContainerMenu container,
         Predicate<Player> transfer,
         RecipeHolder<?> recipe,
-        Either<BlockPos, UUID> source
+        Either<BlockPos, UUID> source,
+        java.util.Map<String, net.minecraft.resources.Identifier> variants
     ) {
         boolean pickBlock() {
             return source.right().isPresent();

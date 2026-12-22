@@ -32,6 +32,7 @@ public final class RecipeData {
 
     public static ItemStack result(Recipe<?> recipe, Level level) {
         return switch (recipe) {
+            case dev.dubhe.anvilcraft.recipe.multiple.BaseMultipleToOneSmithingRecipe smith -> smith.getResult().result().create();
             case MultiblockRecipe multiblock -> multiblock.getResultItem();
             case Multiblock4DRecipe phased -> phased.getResultItem();
             default -> recipe.display().isEmpty() ? ItemStack.EMPTY

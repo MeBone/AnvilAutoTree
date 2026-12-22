@@ -18,16 +18,16 @@ public final class AutoCraftConfig {
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         USE_PLAYER_INVENTORY = builder
-            .comment("Allow the crafting tree to count and consume materials from the player's inventory.")
+            .comment("Allow crafting to consume items from the player inventory.")
             .define("usePlayerInventory", false);
         PARALLEL = builder
-            .comment("超维存储每个服务端 tick 最多执行的合成次数。潜影集装箱使用该值的 1/12（向下取整，最少 1）。")
+            .comment("超维存储用此值，潜影集装箱取 1/12，大型板条箱取 1/144。向下取整，最少 1 次")
             .defineInRange("parallel", 1024, 1, 1_000_000);
         MAX_DEPTH = builder
-            .comment("合成链的最大递归深度，超过即判定为过于复杂的依赖树。")
+            .comment("合成链的最大层数。")
             .defineInRange("maxDepth", 16, 1, 64);
         MAX_STEPS = builder
-            .comment("单个合成计划允许的最大步骤数。")
+            .comment("单个合成计划的步骤上限。")
             .defineInRange("maxSteps", 256, 1, 4096);
         SPEC = builder.build();
     }
