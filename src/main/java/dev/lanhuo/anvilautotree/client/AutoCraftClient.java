@@ -42,6 +42,7 @@ public final class AutoCraftClient {
     private static boolean planFailed;
     private static boolean confirmed;
     private static boolean toGrid;
+    private static boolean crate;
     private static int quantity = 1;
     private static int requestSequence;
     private static int requestId;
@@ -79,6 +80,12 @@ public final class AutoCraftClient {
     }
 
     /** Do not intercept JEI or pick-block on servers without AutoTree. */
+    /** Other add-on screens may expose only a source position. The server always checks the grid. */
+    public static boolean craftingLocked(net.minecraft.client.gui.screens.Screen screen) {
+        return screen instanceof dev.dubhe.anvilcraft.client.gui.screen.StorageScreen storage
+            && !storage.isCraftingUnlocked();
+    }
+
     public static boolean serverSupportsCrafting() {
         var connection = Minecraft.getInstance().getConnection();
         return connection != null && (Minecraft.getInstance().hasSingleplayerServer()
@@ -129,6 +136,12 @@ public final class AutoCraftClient {
         replan();
     }
 
+    static void toggleInventoryIngredients() {
+        if (pending == null || confirmed) return;
+        AutoCraftClientConfig.toggleInventory();
+        replan();
+    }
+
     static void refreshPlan() {
         if (pending != null && !confirmed) replan();
     }
@@ -148,9 +161,13 @@ public final class AutoCraftClient {
             return;
         }
         var choices = AutoCraftClientConfig.recipePreferences();
-        while (choices.size() + pending.variants().size() > dev.lanhuo.anvilautotree.craft.RecipePreference.MAX_ENTRIES)
+        while (choices.size() + pending.variants().size() + 1 > dev.lanhuo.anvilautotree.craft.RecipePreference.MAX_ENTRIES)
             choices.pollFirstEntry();
         choices.putAll(pending.variants());
+        choices.remove(dev.lanhuo.anvilautotree.storage.CraftingOptions.INVENTORY_KEY);
+        if (AutoCraftClientConfig.useInventory()) choices.put(
+            dev.lanhuo.anvilautotree.storage.CraftingOptions.INVENTORY_KEY,
+            Identifier.parse(dev.lanhuo.anvilautotree.storage.CraftingOptions.ENABLED));
         ClientPacketDistributor.sendToServer(new CraftRequestPayload(
             pending.source(), pending.recipe().id().identifier(), pending.recipe().value() instanceof StonecutterRecipe,
             storageId, quantity, requestId, toGrid, choices
@@ -258,6 +275,7 @@ public final class AutoCraftClient {
         }
         waitTicks = -1;
         plannedStorage = payload.storage().id();
+        crate = payload.storage().kind().isCrate();
         // 规划失败时也把树显示出来：缺失的物品会以红框节点出现，原因写在面板底部，
         // 不再只靠聊天栏文字提示。
         Component message = payload.success() ? null : payload.message();
@@ -270,6 +288,7 @@ public final class AutoCraftClient {
         }
         CraftTreeOverlay.LIVE.setDelivery(pending.recipe().value() instanceof IMultiblockRecipe, pending.pickBlock(),
             dev.lanhuo.anvilautotree.craft.SmithingWork.supports(pending.recipe().value()));
+        CraftTreeOverlay.LIVE.setOptions(payload.storage().toStorage());
         planFailed = !payload.success();
     }
 
@@ -288,18 +307,13 @@ public final class AutoCraftClient {
             return;
         }
         boolean gridFilled = payload.phase() == CraftResponsePayload.PHASE_GRID_FILLED;
-        if (payload.success() && (gridFilled || toGrid || pending.recipe().value() instanceof IMultiblockRecipe) && minecraft.screen instanceof
+        if (payload.success() && (gridFilled || toGrid || (!crate && pending.recipe().value() instanceof IMultiblockRecipe)) && minecraft.screen instanceof
             dev.dubhe.anvilcraft.client.gui.screen.StorageScreen screen && screen.getMenu() == pending.container()) {
             StorageScreenAccess.showCrafting(screen);
         }
-        if (!payload.success() || gridFilled || quantity > 1 || pending.transfer() == null) {
-            clear();
-            return;
-        }
-        // 合成完成，面板收起来，把界面让给随后的原版转移重放。
-        CraftTreeOverlay.LIVE.hide();
-        replayDelay = REPLAY_INITIAL_DELAY;
-        replayAttempts = 0;
+        // The server either delivered the output or filled the native grid.
+        // Replaying the recipe transfer would consume ingredients for a second order.
+        clear();
     }
 
     private static void confirm(boolean sendToGrid) {
@@ -335,6 +349,7 @@ public final class AutoCraftClient {
         planFailed = false;
         confirmed = false;
         toGrid = false;
+        crate = false;
         quantity = 1;
         previewDelay = 0;
         replayDelay = -1;

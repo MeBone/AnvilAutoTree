@@ -6,6 +6,9 @@ license = "MIT"
 modId = "${mod_id}"
 version = "${mod_version}"
 displayName = "${mod_name}"
+logoFile = "anvilautotree.png"
+iconFile = "anvilautotree.png"
+logoBlur = false
 authors = "${mod_authors}"
 description = '''${mod_description}'''
 

@@ -1,6 +1,8 @@
 package dev.lanhuo.anvilautotree.storage;
 
 import dev.dubhe.anvilcraft.rpc.StorageServerStub;
+import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
+import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.CraftingStorage;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import dev.lanhuo.anvilautotree.craft.StackKey;
@@ -132,6 +134,50 @@ public final class StorageCraftingGrid {
         if (count > 0) return false;
         if (!simulate) write(grid.withCraftingInput(slots));
         return true;
+    }
+
+    /** Use AnvilCraft's crafting view, including neighbours contributed by add-ons.
+     * This method must only be called after StorageLookup validates the primary source.
+     */
+    record Crates(List<BaseStorage<?>> inputs, List<BaseStorage<?>> outputs) {}
+
+    Optional<Crates> crates(BaseStorage<?> expected) {
+        if (View.ACCESS==null) return Optional.empty();
+        try {
+            Object view=View.ACCESS.view.get(target);
+            var inputs=members(View.ACCESS.inputs.get(view));
+            var outputs=members(View.ACCESS.outputs.get(view));
+            if (inputs.isEmpty() || inputs.getLast()!=expected || outputs.isEmpty()
+                || !inputs.containsAll(outputs)) return Optional.empty();
+            return Optional.of(new Crates(inputs,outputs));
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static List<BaseStorage<?>> members(Object field) {
+        var unique = new LinkedHashMap<java.util.UUID,BaseStorage<?>>();
+        if (field instanceof List<?> list) for (var entry:list) {
+            if (!(entry instanceof CrateStorage box)) return List.of();
+            unique.remove(box.getId());
+            unique.put(box.getId(),box);
+        }
+        return List.copyOf(unique.values());
+    }
+
+    // Independent discovery keeps the other stations usable on a changed crate API.
+    private record View(Field view,Field inputs,Field outputs) {
+        static final View ACCESS=find();
+        static View find() {
+            if (StorageCraftingGrid.ACCESS==null) return null;
+            try {
+                var view=StorageCraftingGrid.ACCESS.resolve().getReturnType().getDeclaredField("view");
+                var inputs=view.getType().getDeclaredField("storages");
+                var outputs=view.getType().getDeclaredField("destinations");
+                for (var member:List.of(view,inputs,outputs)) member.setAccessible(true);
+                return new View(view,inputs,outputs);
+            } catch (ReflectiveOperationException | RuntimeException e) { return null; }
+        }
     }
 
     private static Access discover() {

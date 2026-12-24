@@ -16,21 +16,22 @@ import net.neoforged.neoforge.common.ModConfigSpec;
 
 @Mod(value = AnvilAutoTree.MOD_ID, dist = Dist.CLIENT)
 public final class AutoCraftClientConfig {
-    static final int MIN_WIDTH = 176;
-    static final int MIN_HEIGHT = 132;
+    static final int MIN_WIDTH = 216;
+    static final int MIN_HEIGHT = 178;
     static final int AUTO_POSITION = -1;
     static final ModConfigSpec.IntValue WIDTH;
     static final ModConfigSpec.IntValue HEIGHT;
     static final ModConfigSpec.IntValue X;
     static final ModConfigSpec.IntValue Y;
     private static final ModConfigSpec SPEC;
+    private static final ModConfigSpec.BooleanValue USE_INVENTORY;
     private static final ModConfigSpec.ConfigValue<List<? extends String>> RECIPE_PREFERENCES;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
         builder.push("craftTree");
         WIDTH = builder.comment("Default window width in GUI pixels.").defineInRange("width", 224, MIN_WIDTH, 4096);
-        HEIGHT = builder.comment("Default window height in GUI pixels.").defineInRange("height", 176, MIN_HEIGHT, 4096);
+        HEIGHT = builder.comment("Default window height in GUI pixels.").defineInRange("height", 222, MIN_HEIGHT, 4096);
         X = builder.comment("Distance from the left edge in GUI pixels; -1 aligns to the right.")
             .defineInRange("x", AUTO_POSITION, AUTO_POSITION, 4096);
         Y = builder.comment("Distance from the top edge in GUI pixels; -1 centers vertically.")
@@ -38,6 +39,7 @@ public final class AutoCraftClientConfig {
         builder.pop();
         RECIPE_PREFERENCES = builder.defineListAllowEmpty("recipePreferences", List.of(),
             value -> value instanceof String entry && entry.length() <= 768);
+        USE_INVENTORY = builder.comment("Use ingredients from your inventory after storage items run out.").define("useInventoryIngredients", false);
         SPEC = builder.build();
     }
 
@@ -67,6 +69,15 @@ public final class AutoCraftClientConfig {
             if (preferences.size() >= RecipePreference.MAX_ENTRIES) preferences.pollFirstEntry();
             preferences.put(keys.getFirst(), selection);
         }
+    }
+
+    static boolean useInventory() {
+        return USE_INVENTORY.get();
+    }
+
+    static void toggleInventory() {
+        USE_INVENTORY.set(!USE_INVENTORY.get());
+        SPEC.save();
     }
 
     static Rect2i currentLayout() {

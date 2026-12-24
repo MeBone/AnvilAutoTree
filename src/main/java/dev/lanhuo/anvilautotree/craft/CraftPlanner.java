@@ -41,6 +41,7 @@ public final class CraftPlanner {
     private static final int MAX_CRAFTS_PER_STEP = 100_000;
 
     private final List<FluidFill> fills;
+    private final Map<FluidFill, Long> fluidUsed = new HashMap<>();
     private final SmithingWork smithing;
     private final ServerLevel level;
     private final StorageAccess storage;
@@ -93,10 +94,7 @@ public final class CraftPlanner {
         if (output.isEmpty()) return single(original, count, batch);
         var preferred = preferences.get(RecipePreference.recipe(output));
         if (batch) {
-            // Order new items even if the terminal already contains some of the target.
-            var key = StackKey.of(output);
-            reserved.put(key, initialCount(key));
-            path.addLast(key);
+            var key = protectTarget(output);
             try {
                 var node = routes(key, count, count, initialCount(key), original.id().identifier());
                 var tree = new CraftTreeNode(output, finalQuantity(),
@@ -130,6 +128,16 @@ public final class CraftPlanner {
         return best;
     }
 
+    // An order must increase the amount of its output. Apply the same rule to
+    // route search, the shortage preview and grid-only plans. Otherwise a failed
+    // search can fall back to packing existing ingots and unpacking them again.
+    private StackKey protectTarget(ItemStack output) {
+        var key = StackKey.of(output);
+        reserved.put(key, initialCount(key));
+        path.addLast(key);
+        return key;
+    }
+
     private int finalQuantity() {
         return steps.stream().filter(CraftStep::finalOutput).mapToInt(s -> s.output().getCount() * s.crafts()).sum();
     }
@@ -144,13 +152,15 @@ public final class CraftPlanner {
             if (operation == null) return new CraftPlan(List.of(), List.of(), List.of(this.smithing.error()), false, null);
             var result = operation.output();
             return this.planMaterials(target, false, Math.ceilDiv(requestedItems, result.getCount()), result,
-                operation.inputs(), List.of(), true, List.of(), operation.guard());
+                operation.inputs(), List.of(), true, List.of(), operation.guard(), 0);
         }
         ItemStack output = RecipeData.result(target.value(), level);
+        // Each single-plan attempt owns its planner, including the fallback above.
+        if (!output.isEmpty() && RecipePreference.supports(target.value())) protectTarget(output);
         List<Component> preview = new ArrayList<>();
         preview.add(Component.translatable("anvilautotree.preview.target", output.getHoverName()));
         int demand = produceTarget && !output.isEmpty() ? Math.ceilDiv(requestedItems, output.getCount()) : 1;
-        List<IngredientChoice> root = this.ingredientsOf(target, stonecutter, false, demand);
+        List<IngredientChoice> root = this.ingredientsOf(target, stonecutter, false, demand, output);
         if (root.isEmpty() || output.isEmpty()) {
             return CraftPlan.unsupported(preview);
         }
@@ -161,21 +171,32 @@ public final class CraftPlanner {
                     List.of(Component.translatable("anvilautotree.error.unsupported_batch")), false, null);
             }
         }
-        int runs = produceTarget ? Math.ceilDiv(requestedItems, output.getCount()) : 1;
-        return this.planMaterials(target, stonecutter, runs, output, root, preview, produceTarget,
-            produceTarget ? List.of() : gridInputs(target.value(), root, stonecutter), null);
+        var production = netProduction(output, root);
+        if (production.output().isEmpty()) return CraftPlan.unsupported(preview);
+        int runs = produceTarget ? Math.ceilDiv(requestedItems, production.output().getCount()) : 1;
+        return this.planMaterials(target, stonecutter, runs, production.output(), production.consumed(), preview, produceTarget,
+            produceTarget ? List.of() : gridInputs(target.value(), root, stonecutter), null, production.retained());
     }
 
     static CraftPlan planStructure(ServerLevel level, StorageAccess storage, RecipeHolder<?> recipe, ItemStack icon, int quantity,
                                    List<IngredientChoice> materials, Map<String, Identifier> preferences) {
-        return new CraftPlanner(level, storage, preferences).planMaterials(recipe, false, quantity, icon, materials, List.of(), false, List.of(), null);
+        return new CraftPlanner(level, storage, preferences).planMaterials(recipe, false, quantity, icon, materials, List.of(), false, List.of(), null, 0);
     }
 
     private CraftPlan planMaterials(RecipeHolder<?> target, boolean stonecutter, int quantity, ItemStack output,
-                                    List<IngredientChoice> root, List<Component> initialPreview, boolean produceTarget, List<ItemStack> gridInputs, SmithingWork.Guard guard) {
+                                    List<IngredientChoice> root, List<Component> initialPreview, boolean produceTarget, List<ItemStack> gridInputs, SmithingWork.Guard guard, int retained) {
         var preview = new ArrayList<>(initialPreview);
         List<Component> errors = new ArrayList<>();
         List<CraftTreeNode> rootChildren = new ArrayList<>();
+        if (retained > 0) {
+            long stock = initialCount(StackKey.of(output));
+            if (stock < retained) {
+                errors.add(Component.translatable("anvilautotree.preview.missing", output.getHoverName(), retained - stock));
+                rootChildren.add(CraftTreeNode.missing(output, retained, stock, List.of()));
+            } else {
+                rootChildren.add(CraftTreeNode.leaf(output, retained, stock));
+            }
+        }
         if (guard != null && !guard.builtIn() && !guard.template().isEmpty()) {
             var template = StackKey.of(guard.template());
             long count = available(template);
@@ -187,6 +208,7 @@ public final class CraftPlanner {
                 reserved.merge(template, 1L, Long::sum);
             }
         }
+        var refills = new ArrayList<CraftStep.Refill>();
         for (Map.Entry<StackKey, Integer> entry : aggregate(root).entrySet()) {
             StackKey key = entry.getKey();
             long required = (long) entry.getValue() * quantity;
@@ -199,7 +221,8 @@ public final class CraftPlanner {
                 ));
             }
             try {
-                rootChildren.add(this.ensure(key, required));
+                rootChildren.add(ensureInput(key, entry.getValue(), quantity,
+                    produceTarget && guard == null && !stonecutter ? refills : null));
             } catch (MissingRecipeException exception) {
                 errors.add(exception.toComponent());
                 rootChildren.add(exception.missingNode());
@@ -212,7 +235,7 @@ public final class CraftPlanner {
             if (this.steps.size() >= AutoCraftConfig.MAX_STEPS.get()) {
                 errors.add(Component.translatable("anvilautotree.error.too_complex"));
             } else {
-                this.steps.add(new CraftStep(root, output, quantity, stonecutter, target.id().identifier(), null, guard, true));
+                appendStep(new CraftStep(root, output, quantity, stonecutter, target.id().identifier(), null, guard, true, refills, retained));
             }
         }
         for (CraftStep step : this.steps) {
@@ -334,15 +357,11 @@ public final class CraftPlanner {
             MissingRecipeException fillFailure = null;
             for (var fill : fills) {
                 if (!ItemStack.isSameItemSameComponents(fill.result(), key.proto()) || missing > MAX_CRAFTS_PER_STEP) continue;
-                long used = 0;
-                for (var step : steps) {
-                    if (step.fill() != null && net.neoforged.neoforge.fluids.FluidStack.isSameFluidSameComponents(
-                        step.fill().fluid(), fill.fluid())) used += (long) step.fill().fluid().getAmount() * step.crafts();
-                }
-                if (missing * fill.fluid().getAmount() > fill.available() - used) continue;
+                if (!canFill(fill, missing)) continue;
                 Snapshot before = snapshot();
                 try {
                     var container = StackKey.of(fill.container());
+                    reserveFluid(fill, missing);
                     var child = ensure(container, missing);
                     if (steps.size() >= AutoCraftConfig.MAX_STEPS.get()) throw new TooComplexException();
                     produced.merge(key, missing, Long::sum);
@@ -362,6 +381,65 @@ public final class CraftPlanner {
             }
         } finally {
             this.path.removeLast();
+        }
+    }
+
+    private boolean canFill(FluidFill fill, long units) {
+        long left = fill.available();
+        for (var entry : fluidUsed.entrySet()) {
+            if (net.neoforged.neoforge.fluids.FluidStack.isSameFluidSameComponents(
+                entry.getKey().fluid(), fill.fluid())) left -= entry.getValue();
+        }
+        return units * fill.fluid().getAmount() <= left;
+    }
+
+    private void reserveFluid(FluidFill fill, long units) {
+        fluidUsed.merge(fill, units * fill.fluid().getAmount(), Long::sum);
+    }
+
+    // Only use a loop when the validated crafting grid gives back the exact empty
+    // container. Stored full containers go first. Their empties join the next round.
+    private CraftTreeNode ensureInput(StackKey key, int perCraft, long runs, List<CraftStep.Refill> refills) {
+        long total = perCraft * runs;
+        if (refills == null || runs < 2 || fills.isEmpty()) return ensure(key, total);
+        long stock = available(key);
+        if (stock >= total) return ensure(key, total);
+        for (var fill : fills) {
+            if (!ItemStack.isSameItemSameComponents(key.proto(), fill.result())
+                || !ItemStack.matches(FluidFill.remainder(key.proto()), fill.container())
+                || !canFill(fill, total - stock)) continue;
+            var before = snapshot();
+            try {
+                var loop = new CraftStep.Refill(fill, perCraft, Math.toIntExact(stock));
+                reserved.merge(key, stock, Long::sum);
+                reserveFluid(fill, total - stock);
+                var children = loop.empties(0) == 0 ? List.<CraftTreeNode>of()
+                    : List.of(ensure(StackKey.of(fill.container()), loop.empties(0)));
+                refills.add(loop);
+                return new CraftTreeNode(key.proto(), total, stock, Math.toIntExact(total - stock),
+                    false, children, Optional.empty());
+            } catch (MissingRecipeException | TooComplexException e) {
+                restore(before);
+                if (outputs(key.proto().getItem()).isEmpty()) throw e;
+                break; // Other recipes may produce a filled container directly.
+            }
+        }
+        return ensure(key, total);
+    }
+
+    // Credit the reusable containers only after all inputs for this step are reserved.
+    private void appendStep(CraftStep step) {
+        steps.add(step);
+        if (step.smithing() != null || step.stonecutter()) return;
+        for (var entry : aggregate(step.ingredients()).entrySet()) {
+            var empty = FluidFill.remainder(entry.getKey().proto());
+            if (empty.isEmpty()) continue;
+            long returned = (long) entry.getValue() * step.crafts() * empty.getCount();
+            for (var loop : step.refills()) {
+                if (ItemStack.isSameItemSameComponents(loop.fill().result(), entry.getKey().proto()))
+                    returned = loop.stocked() + loop.empties(0);
+            }
+            produced.merge(StackKey.of(empty), returned, Long::sum);
         }
     }
 
@@ -419,6 +497,23 @@ public final class CraftPlanner {
         return index;
     }
 
+    // One template plus seven diamonds and netherrack makes two templates.
+    // Validate the full recipe first, then count only the net increase per run.
+    // This is local to one recipe and cannot legitimize a multi-step cycle.
+    private record Production(ItemStack output, List<IngredientChoice> consumed, int retained) {}
+
+    private static Production netProduction(ItemStack output, List<IngredientChoice> inputs) {
+        if (output.getCount() <= 1) return new Production(output, inputs, 0);
+        var key = StackKey.of(output);
+        int retained = 0;
+        for (var input : inputs) if (input.key().equals(key)) retained += input.perCraft();
+        if (retained == 0) return new Production(output, inputs, 0);
+        if (retained >= output.getCount() || !FluidFill.remainder(output).isEmpty())
+            return new Production(ItemStack.EMPTY, List.of(), 0);
+        return new Production(output.copyWithCount(output.getCount() - retained),
+            inputs.stream().filter(i -> !i.key().equals(key)).toList(), retained);
+    }
+
     private List<Candidate> findCandidates(StackKey key, long missing, boolean target) {
         List<Candidate> found = new ArrayList<>();
         for (OutputRecipe recipe : outputs(key.proto().getItem())) {
@@ -428,15 +523,18 @@ public final class CraftPlanner {
                 if (target || storage.fluidStorageId() == null) continue;
                 var operation = smithing.prepare(holder.value(), false);
                 if (operation != null && ItemStack.isSameItemSameComponents(operation.output(), key.proto()))
-                    found.add(new Candidate(holder, operation.inputs(), operation.output(), false, operation.guard()));
+                    found.add(new Candidate(holder, operation.inputs(), operation.output(), false, operation.guard(), 0));
                 continue;
             }
             if (!RecipePreference.supportsDirectCraft(holder.value())) continue;
-            List<IngredientChoice> ingredients = this.ingredientsOf(holder, recipe.stonecutter(), true, Math.ceilDiv(missing, recipe.output().getCount()));
+            List<IngredientChoice> ingredients = this.ingredientsOf(holder, recipe.stonecutter(), true,
+                Math.ceilDiv(missing, recipe.output().getCount()), target ? recipe.output() : ItemStack.EMPTY);
             if (ingredients.isEmpty()) continue;
             ItemStack assembled = this.batchOutput(holder.value(), ingredients);
             if (ItemStack.isSameItemSameComponents(assembled, recipe.output())) {
-                found.add(new Candidate(holder, ingredients, assembled, recipe.stonecutter(), null));
+                var production = netProduction(assembled, ingredients);
+                if (production.output().isEmpty() || production.retained() > initialCount(key)) continue;
+                found.add(new Candidate(holder, production.consumed(), production.output(), recipe.stonecutter(), null, production.retained()));
             }
         }
         return found;
@@ -510,6 +608,7 @@ public final class CraftPlanner {
     private CraftTreeNode runRoute(StackKey key, Candidate route, long amount, long required, long stored, boolean target) {
         if (amount < 1 || amount > MAX_CRAFTS_PER_STEP) throw new TooComplexException();
         var children = new ArrayList<CraftTreeNode>();
+        if (route.retained() > 0) children.add(CraftTreeNode.leaf(key.proto(), route.retained(), initialCount(key)));
         var guard = route.guard();
         if (guard != null && !guard.builtIn() && !guard.template().isEmpty()) {
             var template = StackKey.of(guard.template());
@@ -517,14 +616,16 @@ public final class CraftPlanner {
             if (count < 1) throw MissingRecipeException.leaf(template, false, 1, 0);
             children.add(CraftTreeNode.leaf(template.proto(), 1, count));
         }
+        var refills = new ArrayList<CraftStep.Refill>();
         for (var entry : aggregate(route.ingredients()).entrySet())
-            children.add(ensure(entry.getKey(), entry.getValue() * amount));
+            children.add(ensureInput(entry.getKey(), entry.getValue(), amount,
+                guard == null && !route.stonecutter() ? refills : null));
         if (steps.size() >= AutoCraftConfig.MAX_STEPS.get()) throw new TooComplexException();
         // Final outputs may go straight to the grid. Never spend them on another branch.
         if (!target) produced.merge(key, route.output().getCount() * amount, Long::sum);
         var id = route.holder().id().identifier();
-        steps.add(new CraftStep(route.ingredients(), route.output(), (int) amount,
-            route.stonecutter(), id, null, guard, target));
+        appendStep(new CraftStep(route.ingredients(), route.output(), (int) amount,
+            route.stonecutter(), id, null, guard, target, refills, route.retained()));
         return new CraftTreeNode(key.proto(), required, stored, (int) amount, false, children, Optional.of(id));
     }
 
@@ -627,10 +728,9 @@ public final class CraftPlanner {
     /**
      * 解析配方原料；返回空列表表示该配方不在支持范围内。
      *
-     * @param requireNoRemainder 为 {@code true} 时拒绝带容器剩余物的原料（如桶装液体），
-     *                           因为后台合成没有容器返还流程
+     * @param requireNoRemainder 仅允许已验证可回收的流体容器作为合成余物
      */
-    private List<IngredientChoice> ingredientsOf(RecipeHolder<?> holder, boolean stonecutter, boolean requireNoRemainder, long runs) {
+    private List<IngredientChoice> ingredientsOf(RecipeHolder<?> holder, boolean stonecutter, boolean requireNoRemainder, long runs, ItemStack target) {
         var recipe = holder.value();
         List<Optional<Ingredient>> ingredients;
         if (stonecutter) {
@@ -667,7 +767,12 @@ public final class CraftPlanner {
             var chosen = selected.get(group.getFirst());
             if (chosen == null) {
                 int remaining = group.size() - group.indexOf(slot);
-                var choice = chooseOption(options, requireNoRemainder, preferred, runs, remaining, allocated);
+                // A mandatory copy source can be retained only in the direct
+                // target recipe. Never use it for a subrecipe or a tag choice.
+                var choice = target.getCount() > 1 && options.length == 1
+                    && ItemStack.isSameItemSameComponents(options[0], target)
+                    ? new Selection(options[0], true)
+                    : chooseOption(options, requireNoRemainder, preferred, runs, remaining, allocated);
                 chosen = choice.stack();
                 if (choice.wholeGroup()) selected.put(group.getFirst(), chosen);
             }
@@ -693,8 +798,11 @@ public final class CraftPlanner {
             if (requireNoRemainder && !remainder.isEmpty() && !isFluidContainerRemainder(remainder)) {
                 continue;
             }
-            if (RecipePreference.item(option).equals(preferredItem)) return new Selection(option, true);
             var key = StackKey.of(option);
+            // Do not expand a conversion back to any ancestor, even if pinned.
+            // A tag may still offer other ingredients that can actually make progress.
+            if (path.contains(key)) continue;
+            if (RecipePreference.item(option).equals(preferredItem)) return new Selection(option, true);
             long amount = available(key) - allocated.getOrDefault(key, 0L);
             viable.add(option);
             if (amount > bestAmount) {
@@ -712,7 +820,6 @@ public final class CraftPlanner {
             if (pass == 1 && (slots == 1 || trialDepth >= 2)) break;
             for (var option : viable) {
                 var key = StackKey.of(option);
-                if (path.contains(key)) continue;
                 if (trialDepth == 0 ? ++rootTrials > 384 : ++nestedTrials > 160)
                     return new Selection(best, bestAmount < runs);
                 var before = snapshot();
@@ -732,7 +839,7 @@ public final class CraftPlanner {
     }
 
     private Snapshot snapshot() {
-        return new Snapshot(new HashMap<>(this.produced), new HashMap<>(this.reserved), this.steps.size());
+        return new Snapshot(new HashMap<>(this.produced), new HashMap<>(this.reserved), fluidUsed.isEmpty() ? Map.of() : new HashMap<>(fluidUsed), this.steps.size());
     }
 
     private void restore(Snapshot snapshot) {
@@ -740,15 +847,17 @@ public final class CraftPlanner {
         this.produced.putAll(snapshot.produced());
         this.reserved.clear();
         this.reserved.putAll(snapshot.reserved());
+        fluidUsed.clear();
+        fluidUsed.putAll(snapshot.fluidUsed());
         while (this.steps.size() > snapshot.steps()) {
             this.steps.remove(this.steps.size() - 1);
         }
     }
 
-    private record Snapshot(Map<StackKey, Long> produced, Map<StackKey, Long> reserved, int steps) {
+    private record Snapshot(Map<StackKey, Long> produced, Map<StackKey, Long> reserved, Map<FluidFill, Long> fluidUsed, int steps) {
     }
 
-    private record Candidate(RecipeHolder<?> holder, List<IngredientChoice> ingredients, ItemStack output, boolean stonecutter, SmithingWork.Guard guard) {
+    private record Candidate(RecipeHolder<?> holder, List<IngredientChoice> ingredients, ItemStack output, boolean stonecutter, SmithingWork.Guard guard, int retained) {
     }
 
     private static final class TooComplexException extends RuntimeException {

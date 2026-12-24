@@ -15,7 +15,14 @@ public final class InventoryAwareStorageAccess implements StorageAccess {
     private final StorageAccess delegate;
     private final ServerPlayer player;
 
+    private final java.util.function.IntPredicate usable;
+
     public InventoryAwareStorageAccess(StorageAccess delegate, ServerPlayer player) {
+        this(delegate, player, slot -> true);
+    }
+
+    public InventoryAwareStorageAccess(StorageAccess delegate, ServerPlayer player, java.util.function.IntPredicate usable) {
+        this.usable = usable;
         this.delegate = delegate;
         this.player = player;
     }
@@ -27,7 +34,7 @@ public final class InventoryAwareStorageAccess implements StorageAccess {
     public java.util.stream.Stream<ItemStack> stockedItems() {
         var inventory = player.getInventory();
         return java.util.stream.Stream.concat(delegate.stockedItems(), java.util.stream.IntStream
-            .range(0, inventory.getContainerSize()).mapToObj(inventory::getItem).filter(s -> !s.isEmpty()));
+            .range(0, Math.min(36, inventory.getContainerSize())).filter(usable).mapToObj(inventory::getItem).filter(s -> !s.isEmpty()));
     }
 
     @Override
@@ -58,7 +65,8 @@ public final class InventoryAwareStorageAccess implements StorageAccess {
 
     private int countInInventory(ItemStack stack) {
         int total = 0;
-        for (int slot = 0; slot < this.player.getInventory().getContainerSize(); slot++) {
+        for (int slot = 0; slot < Math.min(36, this.player.getInventory().getContainerSize()); slot++) {
+            if (!usable.test(slot)) continue;
             ItemStack inSlot = this.player.getInventory().getItem(slot);
             if (!inSlot.isEmpty() && ItemStack.isSameItemSameComponents(inSlot, stack)) {
                 total += inSlot.getCount();
@@ -69,7 +77,8 @@ public final class InventoryAwareStorageAccess implements StorageAccess {
 
     private void removeFromInventory(ItemStack stack, int amount) {
         int remaining = amount;
-        for (int slot = 0; slot < this.player.getInventory().getContainerSize() && remaining > 0; slot++) {
+        for (int slot = 0; slot < Math.min(36, this.player.getInventory().getContainerSize()) && remaining > 0; slot++) {
+            if (!usable.test(slot)) continue;
             ItemStack inSlot = this.player.getInventory().getItem(slot);
             if (inSlot.isEmpty() || !ItemStack.isSameItemSameComponents(inSlot, stack)) {
                 continue;

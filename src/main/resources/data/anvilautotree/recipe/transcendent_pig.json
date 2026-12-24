@@ -1,0 +1,12 @@
+{
+  "type": "minecraft:crafting_shapeless",
+  "category": "misc",
+  "ingredients": [
+    "minecraft:pig_spawn_egg",
+    "minecraft:amethyst_shard"
+  ],
+  "result": {
+    "id": "anvilautotree:transcendent_pig",
+    "count": 1
+  }
+}

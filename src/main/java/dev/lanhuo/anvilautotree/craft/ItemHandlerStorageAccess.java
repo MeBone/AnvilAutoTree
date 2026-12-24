@@ -45,7 +45,13 @@ public final class ItemHandlerStorageAccess implements StorageAccess {
     @Override
     public ItemStack insert(ItemStack stack) {
         try (var transaction = Transaction.openRoot()) {
-            int inserted = handler.insert(ItemResource.of(stack), stack.getCount(), transaction);
+            var resource = ItemResource.of(stack);
+            // Overflow disposal reports discarded items as inserted. Only credit the actual increase.
+            boolean disposal = handler instanceof dev.dubhe.anvilcraft.api.itemhandler.unlimited.OverflowDisposalItemStacksResourceHandler crate
+                && crate.isDispose();
+            long before = disposal ? handler.count(resource) : 0;
+            int inserted = handler.insert(resource, stack.getCount(), transaction);
+            if (disposal) inserted = Math.clamp(handler.count(resource)-before,0,inserted);
             transaction.commit();
             return stack.copyWithCount(stack.getCount() - inserted);
         }
