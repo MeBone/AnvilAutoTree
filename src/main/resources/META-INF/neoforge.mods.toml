@@ -6,6 +6,8 @@ license = "MIT"
 modId = "${mod_id}"
 version = "${mod_version}"
 displayName = "${mod_name}"
+logoFile = "anvilautotree.png"
+logoBlur = false
 authors = "${mod_authors}"
 description = '''${mod_description}'''
 
@@ -41,4 +43,11 @@ modId = "jei"
 type = "optional"
 versionRange = "[19.76.1.484,)"
 ordering = "NONE"
+side = "CLIENT"
+
+[[dependencies.${mod_id}]]
+modId = "emi"
+type = "optional"
+versionRange = "[1.1.24,)"
+ordering = "AFTER"
 side = "CLIENT"

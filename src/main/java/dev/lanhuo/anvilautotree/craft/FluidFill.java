@@ -12,6 +12,10 @@ import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.fluids.FluidType;
 
 record FluidFill(UUID storage, FluidStack fluid, ItemStack container, ItemStack result, int available) {
+    static ItemStack remainder(ItemStack stack) {
+        return stack.getCraftingRemainingItem();
+    }
+
     static List<FluidFill> options(UUID storage) {
         if (storage == null) return List.of();
         var options = new ArrayList<FluidFill>();

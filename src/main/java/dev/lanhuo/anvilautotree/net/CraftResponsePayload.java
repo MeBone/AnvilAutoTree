@@ -52,9 +52,15 @@ public record CraftResponsePayload(
         tree = List.copyOf(tree);
     }
 
-    public record Storage(StorageKind kind, Optional<UUID> id) {
+    // Keep the last flag for wire compatibility with earlier 1.1.3 builds.
+    // Clients control inventory use independently on each request.
+    public record Storage(StorageKind kind, Optional<UUID> id, boolean toStorage, boolean inventoryAllowed) {
+        public Storage(StorageKind kind, Optional<UUID> id) {
+            this(kind, id, true, false);
+        }
         private static final StreamCodec<RegistryFriendlyByteBuf, Storage> STREAM_CODEC = StreamCodec.composite(
-            StorageKind.STREAM_CODEC, Storage::kind, ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC), Storage::id, Storage::new
+            StorageKind.STREAM_CODEC, Storage::kind, ByteBufCodecs.optional(UUIDUtil.STREAM_CODEC), Storage::id,
+            ByteBufCodecs.BOOL, Storage::toStorage, ByteBufCodecs.BOOL, Storage::inventoryAllowed, Storage::new
         );
     }
 

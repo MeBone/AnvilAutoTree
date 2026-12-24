@@ -1,5 +1,7 @@
 package dev.lanhuo.anvilautotree.compat;
 
+import dev.lanhuo.anvilautotree.client.AutoCraftClient;
+
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import dev.lanhuo.anvilautotree.client.CraftTreeOverlay;
 import dev.lanhuo.anvilautotree.client.CraftTreePickScreen;
@@ -43,6 +45,11 @@ public final class AutoCraftJeiPlugin implements IModPlugin {
         return true;
     }
 
+    static boolean craftingLocked() {
+        var jei = runtime;
+        return jei != null && AutoCraftClient.craftingLocked(jei.getRecipesGui().getParentScreen().orElse(null));
+    }
+
     static boolean hasRecipeButton() {
         return recipeButtonRegistered;
     }
@@ -65,6 +72,12 @@ public final class AutoCraftJeiPlugin implements IModPlugin {
     @Override
     public void onRuntimeAvailable(IJeiRuntime runtime) {
         AutoCraftJeiPlugin.runtime = runtime;
+        // Also suppress the index entry when JEI is configured to list unlisted items.
+        var manager = runtime.getIngredientManager();
+        var stacks = mezz.jei.api.constants.VanillaTypes.ITEM_STACK;
+        if (manager.getAllIngredients(stacks).stream().anyMatch(s -> s.is(AnvilAutoTree.PIG.get()))) {
+            manager.removeIngredientsAtRuntime(stacks, java.util.List.of(AnvilAutoTree.PIG.get().getDefaultInstance()));
+        }
     }
 
     @Override

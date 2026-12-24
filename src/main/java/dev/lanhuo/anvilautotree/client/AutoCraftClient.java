@@ -43,6 +43,7 @@ public final class AutoCraftClient {
     private static boolean confirmed;
     private static boolean toGrid;
     private static boolean plannedStonecutter;
+    private static boolean crate;
     private static int quantity = 1;
     private static int requestSequence;
     private static int requestId;
@@ -80,6 +81,12 @@ public final class AutoCraftClient {
     }
 
     /** Do not intercept JEI or pick-block on servers without AutoTree. */
+    /** Other add-on screens may expose only a source position. The server always checks the grid. */
+    public static boolean craftingLocked(net.minecraft.client.gui.screens.Screen screen) {
+        return screen instanceof dev.dubhe.anvilcraft.client.gui.screen.StorageScreen storage
+            && !storage.isCraftingAvailable();
+    }
+
     public static boolean serverSupportsCrafting() {
         var connection = Minecraft.getInstance().getConnection();
         return connection != null && (Minecraft.getInstance().hasSingleplayerServer()
@@ -130,6 +137,12 @@ public final class AutoCraftClient {
         replan();
     }
 
+    static void toggleInventoryIngredients() {
+        if (pending == null || confirmed) return;
+        AutoCraftClientConfig.toggleInventory();
+        replan();
+    }
+
     static void refreshPlan() {
         if (pending != null && !confirmed) replan();
     }
@@ -149,9 +162,13 @@ public final class AutoCraftClient {
             return;
         }
         var choices = AutoCraftClientConfig.recipePreferences();
-        while (choices.size() + pending.variants().size() > dev.lanhuo.anvilautotree.craft.RecipePreference.MAX_ENTRIES)
+        while (choices.size() + pending.variants().size() + 1 > dev.lanhuo.anvilautotree.craft.RecipePreference.MAX_ENTRIES)
             choices.pollFirstEntry();
         choices.putAll(pending.variants());
+        choices.remove(dev.lanhuo.anvilautotree.storage.CraftingOptions.INVENTORY_KEY);
+        if (AutoCraftClientConfig.useInventory()) choices.put(
+            dev.lanhuo.anvilautotree.storage.CraftingOptions.INVENTORY_KEY,
+            ResourceLocation.parse(dev.lanhuo.anvilautotree.storage.CraftingOptions.ENABLED));
         PacketDistributor.sendToServer(new CraftRequestPayload(
             pending.source(), pending.recipe().id(), pending.recipe().value() instanceof StonecutterRecipe,
             storageId, quantity, requestId, toGrid, choices
@@ -189,7 +206,8 @@ public final class AutoCraftClient {
         if (newScreen instanceof AbstractContainerScreen<?> containerScreen && containerScreen.getMenu() == pending.container()) {
             return;
         }
-        if (newScreen != null && newScreen.getClass().getName().startsWith("mezz.jei.")) {
+        if (newScreen != null && (newScreen.getClass().getName().startsWith("mezz.jei.")
+            || newScreen.getClass().getName().startsWith("dev.emi.emi.screen."))) {
             return;
         }
         clear();
@@ -262,6 +280,7 @@ public final class AutoCraftClient {
         }
         waitTicks = -1;
         plannedStorage = payload.storage().id();
+        crate = payload.storage().kind().isCrate();
         var level = Minecraft.getInstance().level;
         plannedStonecutter = level != null && !payload.tree().isEmpty()
             && payload.tree().getFirst().recipeId().flatMap(level.getRecipeManager()::byKey)
@@ -278,6 +297,7 @@ public final class AutoCraftClient {
         }
         CraftTreeOverlay.LIVE.setDelivery(pending.recipe().value() instanceof IMultiblockRecipe, pending.pickBlock(),
             dev.lanhuo.anvilautotree.craft.SmithingWork.supports(pending.recipe().value()));
+        CraftTreeOverlay.LIVE.setOptions(payload.storage().toStorage());
         planFailed = !payload.success();
     }
 
@@ -295,18 +315,13 @@ public final class AutoCraftClient {
             return;
         }
         boolean gridFilled = payload.phase() == CraftResponsePayload.PHASE_GRID_FILLED;
-        if (payload.success() && (gridFilled || toGrid || pending.recipe().value() instanceof IMultiblockRecipe) && minecraft.screen instanceof
+        if (payload.success() && (gridFilled || toGrid || (!crate && pending.recipe().value() instanceof IMultiblockRecipe)) && minecraft.screen instanceof
             dev.dubhe.anvilcraft.client.gui.screen.StorageScreen screen && screen.getMenu() == pending.container()) {
             screen.showCraftingAfterTransfer(gridFilled && plannedStonecutter);
         }
-        if (!payload.success() || gridFilled || quantity > 1 || pending.transfer() == null) {
-            clear();
-            return;
-        }
-        // 合成完成，面板收起来，把界面让给随后的原版转移重放。
-        CraftTreeOverlay.LIVE.hide();
-        replayDelay = REPLAY_INITIAL_DELAY;
-        replayAttempts = 0;
+        // The server either delivered the output or filled the native grid.
+        // Replaying the recipe transfer would consume ingredients for a second order.
+        clear();
     }
 
     private static void confirm(boolean sendToGrid) {
@@ -343,6 +358,7 @@ public final class AutoCraftClient {
         confirmed = false;
         toGrid = false;
         plannedStonecutter = false;
+        crate = false;
         quantity = 1;
         previewDelay = 0;
         replayDelay = -1;

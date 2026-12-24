@@ -1,6 +1,8 @@
 package dev.lanhuo.anvilautotree;
 
 import com.mojang.logging.LogUtils;
+import dev.lanhuo.anvilautotree.block.TranscendentPigBlock;
+import dev.lanhuo.anvilautotree.block.TranscendentPigBlockEntity;
 import dev.lanhuo.anvilautotree.craft.CraftJobManager;
 import dev.lanhuo.anvilautotree.net.ModPayloads;
 import net.neoforged.bus.api.IEventBus;
@@ -10,20 +12,46 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
+import net.neoforged.neoforge.registries.DeferredBlock;
+import net.neoforged.neoforge.registries.DeferredHolder;
+import net.neoforged.neoforge.registries.DeferredItem;
+import net.neoforged.neoforge.registries.DeferredRegister;
 import org.slf4j.Logger;
 
-/**
- * 模组入口。
- *
- * <p>本模组不注册方块、物品与配方：客户端在 JEI 快捷合成缺料时弹出确认，
- * 服务端按合成链在后台模拟合成面板补齐缺失材料，最后回执通知客户端重放终端转移。</p>
- */
+/** 合成树入口。彩蛋不加入创造模式物品栏。 */
 @Mod(AnvilAutoTree.MOD_ID)
 public final class AnvilAutoTree {
     public static final String MOD_ID = "anvilautotree";
     public static final Logger LOGGER = LogUtils.getLogger();
 
+    private static final DeferredRegister.Blocks BLOCKS = DeferredRegister.createBlocks(MOD_ID);
+    private static final DeferredRegister.Items ITEMS = DeferredRegister.createItems(MOD_ID);
+    private static final DeferredRegister<BlockEntityType<?>> BLOCK_ENTITIES =
+        DeferredRegister.create(Registries.BLOCK_ENTITY_TYPE, MOD_ID);
+
+    private static final String PIG_ID = "transcendent_pig";
+    public static final DeferredBlock<TranscendentPigBlock> PIG_BLOCK =
+        BLOCKS.registerBlock(PIG_ID, TranscendentPigBlock::new, BlockBehaviour.Properties.of()
+            .mapColor(MapColor.COLOR_PURPLE).sound(SoundType.AMETHYST)
+            .strength(0.3F).noCollission().noOcclusion().pushReaction(PushReaction.DESTROY));
+    public static final DeferredItem<BlockItem> PIG =
+        ITEMS.registerItem(PIG_ID, p -> new BlockItem(PIG_BLOCK.get(), p));
+    public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<TranscendentPigBlockEntity>> PIG_ENTITY =
+        BLOCK_ENTITIES.register(PIG_ID, () -> BlockEntityType.Builder.of(TranscendentPigBlockEntity::new, PIG_BLOCK.get()).build(null));
+    public static final ResourceLocation PIG_RECIPE = PIG.getId();
+
     public AnvilAutoTree(IEventBus modBus, ModContainer container) {
+        BLOCKS.register(modBus);
+        ITEMS.register(modBus);
+        BLOCK_ENTITIES.register(modBus);
         container.registerConfig(ModConfig.Type.COMMON, AutoCraftConfig.SPEC);
         modBus.addListener(ModPayloads::register);
         NeoForge.EVENT_BUS.addListener(AnvilAutoTree::onServerTick);

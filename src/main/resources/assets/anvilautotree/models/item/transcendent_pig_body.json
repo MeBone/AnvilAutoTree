@@ -1,0 +1,977 @@
+{
+  "ambientocclusion": false,
+  "textures": {
+    "particle": "anvilautotree:item/transcendent_pig_body",
+    "body": "anvilautotree:item/transcendent_pig_body",
+    "rim": "anvilautotree:item/transcendent_pig_rim"
+  },
+  "elements": [
+    {
+      "name": "Body",
+      "from": [
+        4,
+        5,
+        1
+      ],
+      "to": [
+        12,
+        13,
+        14
+      ],
+      "faces": {
+        "south": {
+          "texture": "#body",
+          "uv": [
+            0.0,
+            0.0,
+            4.0,
+            4.0
+          ]
+        },
+        "north": {
+          "texture": "#body",
+          "uv": [
+            4.0,
+            0.0,
+            8.0,
+            4.0
+          ]
+        },
+        "east": {
+          "texture": "#body",
+          "uv": [
+            0.0,
+            4.0,
+            6.5,
+            8.0
+          ]
+        },
+        "west": {
+          "texture": "#body",
+          "uv": [
+            6.5,
+            4.0,
+            0.0,
+            8.0
+          ]
+        },
+        "up": {
+          "texture": "#body",
+          "uv": [
+            8.0,
+            0.0,
+            12.0,
+            6.5
+          ]
+        },
+        "down": {
+          "texture": "#body",
+          "uv": [
+            12,
+            3,
+            12.5,
+            3.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "Body / inverted",
+      "from": [
+        12.475,
+        13.475,
+        14.475
+      ],
+      "to": [
+        3.525,
+        4.525,
+        0.525
+      ],
+      "shade": false,
+      "light_emission": 15,
+      "shade_direction_override": "up",
+      "faces": {
+        "south": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "Snout",
+      "from": [
+        6,
+        6,
+        14
+      ],
+      "to": [
+        10,
+        9,
+        15.25
+      ],
+      "faces": {
+        "south": {
+          "texture": "#body",
+          "uv": [
+            12.0,
+            0.0,
+            14.0,
+            1.5
+          ]
+        },
+        "north": {
+          "texture": "#body",
+          "uv": [
+            12.0,
+            0.0,
+            14.0,
+            1.5
+          ]
+        },
+        "east": {
+          "texture": "#body",
+          "uv": [
+            14.0,
+            0.0,
+            14.5,
+            1.5
+          ]
+        },
+        "west": {
+          "texture": "#body",
+          "uv": [
+            14.5,
+            0.0,
+            14.0,
+            1.5
+          ]
+        },
+        "up": {
+          "texture": "#body",
+          "uv": [
+            12.0,
+            1.5,
+            14.0,
+            2.0
+          ]
+        },
+        "down": {
+          "texture": "#body",
+          "uv": [
+            12,
+            3,
+            12.5,
+            3.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "Snout / inverted",
+      "from": [
+        10.32,
+        9.32,
+        15.57
+      ],
+      "to": [
+        5.68,
+        5.68,
+        13.68
+      ],
+      "shade": false,
+      "light_emission": 15,
+      "shade_direction_override": "up",
+      "faces": {
+        "south": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "Foot",
+      "from": [
+        5,
+        3,
+        3
+      ],
+      "to": [
+        7,
+        5,
+        5
+      ],
+      "faces": {
+        "south": {
+          "texture": "#body",
+          "uv": [
+            13,
+            2.5,
+            12,
+            3.5
+          ]
+        },
+        "north": {
+          "texture": "#body",
+          "uv": [
+            12,
+            2.5,
+            13,
+            3.5
+          ]
+        },
+        "east": {
+          "texture": "#body",
+          "uv": [
+            12,
+            2.5,
+            12.5,
+            3.5
+          ]
+        },
+        "west": {
+          "texture": "#body",
+          "uv": [
+            12.5,
+            2.5,
+            12,
+            3.5
+          ]
+        },
+        "up": {
+          "texture": "#body",
+          "uv": [
+            12,
+            3,
+            12.5,
+            3.5
+          ]
+        },
+        "down": {
+          "texture": "#body",
+          "uv": [
+            12,
+            3,
+            12.5,
+            3.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "Foot / inverted",
+      "from": [
+        7.32,
+        5.32,
+        5.32
+      ],
+      "to": [
+        4.68,
+        2.68,
+        2.68
+      ],
+      "shade": false,
+      "light_emission": 15,
+      "shade_direction_override": "up",
+      "faces": {
+        "south": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "Foot",
+      "from": [
+        5,
+        3,
+        10
+      ],
+      "to": [
+        7,
+        5,
+        12
+      ],
+      "faces": {
+        "south": {
+          "texture": "#body",
+          "uv": [
+            13,
+            2.5,
+            12,
+            3.5
+          ]
+        },
+        "north": {
+          "texture": "#body",
+          "uv": [
+            12,
+            2.5,
+            13,
+            3.5
+          ]
+        },
+        "east": {
+          "texture": "#body",
+          "uv": [
+            12,
+            2.5,
+            12.5,
+            3.5
+          ]
+        },
+        "west": {
+          "texture": "#body",
+          "uv": [
+            12.5,
+            2.5,
+            12,
+            3.5
+          ]
+        },
+        "up": {
+          "texture": "#body",
+          "uv": [
+            12,
+            3,
+            12.5,
+            3.5
+          ]
+        },
+        "down": {
+          "texture": "#body",
+          "uv": [
+            12,
+            3,
+            12.5,
+            3.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "Foot / inverted",
+      "from": [
+        7.32,
+        5.32,
+        12.32
+      ],
+      "to": [
+        4.68,
+        2.68,
+        9.68
+      ],
+      "shade": false,
+      "light_emission": 15,
+      "shade_direction_override": "up",
+      "faces": {
+        "south": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "Foot",
+      "from": [
+        9,
+        3,
+        3
+      ],
+      "to": [
+        11,
+        5,
+        5
+      ],
+      "faces": {
+        "south": {
+          "texture": "#body",
+          "uv": [
+            12,
+            2.5,
+            13,
+            3.5
+          ]
+        },
+        "north": {
+          "texture": "#body",
+          "uv": [
+            13,
+            2.5,
+            12,
+            3.5
+          ]
+        },
+        "east": {
+          "texture": "#body",
+          "uv": [
+            12,
+            2.5,
+            12.5,
+            3.5
+          ]
+        },
+        "west": {
+          "texture": "#body",
+          "uv": [
+            12.5,
+            2.5,
+            12,
+            3.5
+          ]
+        },
+        "up": {
+          "texture": "#body",
+          "uv": [
+            12,
+            3,
+            12.5,
+            3.5
+          ]
+        },
+        "down": {
+          "texture": "#body",
+          "uv": [
+            12,
+            3,
+            12.5,
+            3.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "Foot / inverted",
+      "from": [
+        11.32,
+        5.32,
+        5.32
+      ],
+      "to": [
+        8.68,
+        2.68,
+        2.68
+      ],
+      "shade": false,
+      "light_emission": 15,
+      "shade_direction_override": "up",
+      "faces": {
+        "south": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    },
+    {
+      "name": "Foot",
+      "from": [
+        9,
+        3,
+        10
+      ],
+      "to": [
+        11,
+        5,
+        12
+      ],
+      "faces": {
+        "south": {
+          "texture": "#body",
+          "uv": [
+            12,
+            2.5,
+            13,
+            3.5
+          ]
+        },
+        "north": {
+          "texture": "#body",
+          "uv": [
+            13,
+            2.5,
+            12,
+            3.5
+          ]
+        },
+        "east": {
+          "texture": "#body",
+          "uv": [
+            12,
+            2.5,
+            12.5,
+            3.5
+          ]
+        },
+        "west": {
+          "texture": "#body",
+          "uv": [
+            12.5,
+            2.5,
+            12,
+            3.5
+          ]
+        },
+        "up": {
+          "texture": "#body",
+          "uv": [
+            12,
+            3,
+            12.5,
+            3.5
+          ]
+        },
+        "down": {
+          "texture": "#body",
+          "uv": [
+            12,
+            3,
+            12.5,
+            3.5
+          ]
+        }
+      }
+    },
+    {
+      "name": "Foot / inverted",
+      "from": [
+        11.32,
+        5.32,
+        12.32
+      ],
+      "to": [
+        8.68,
+        2.68,
+        9.68
+      ],
+      "shade": false,
+      "light_emission": 15,
+      "shade_direction_override": "up",
+      "faces": {
+        "south": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "north": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "east": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "west": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "up": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        },
+        "down": {
+          "texture": "#rim",
+          "uv": [
+            0,
+            0,
+            16,
+            16
+          ]
+        }
+      }
+    }
+  ],
+  "display": {
+    "thirdperson_righthand": {
+      "rotation": [
+        15,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.6,
+        0.6,
+        0.6
+      ]
+    },
+    "thirdperson_lefthand": {
+      "rotation": [
+        15,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        3,
+        0
+      ],
+      "scale": [
+        0.6,
+        0.6,
+        0.6
+      ]
+    },
+    "firstperson_righthand": {
+      "rotation": [
+        0,
+        -72,
+        0
+      ],
+      "translation": [
+        0,
+        4,
+        -0.5
+      ],
+      "scale": [
+        0.38,
+        0.38,
+        0.38
+      ]
+    },
+    "firstperson_lefthand": {
+      "rotation": [
+        0,
+        -72,
+        0
+      ],
+      "translation": [
+        0,
+        4,
+        -0.5
+      ],
+      "scale": [
+        0.38,
+        0.38,
+        0.38
+      ]
+    },
+    "gui": {
+      "rotation": [
+        22,
+        -37,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.9,
+        0.9,
+        0.9
+      ]
+    },
+    "ground": {
+      "rotation": [
+        0,
+        0,
+        0
+      ],
+      "translation": [
+        0,
+        2,
+        0
+      ],
+      "scale": [
+        0.55,
+        0.55,
+        0.55
+      ]
+    },
+    "fixed": {
+      "rotation": [
+        0,
+        180,
+        0
+      ],
+      "translation": [
+        0,
+        0,
+        0
+      ],
+      "scale": [
+        0.9,
+        0.9,
+        0.9
+      ]
+    }
+  }
+}

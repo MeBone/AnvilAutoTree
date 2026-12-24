@@ -36,20 +36,19 @@ import org.lwjgl.glfw.GLFW;
 public final class CraftTreeOverlay {
     private static final int NODE = 20;
     private static final int GAP_X = 10;
-    private static final int GAP_Y = 20;
+    private static final int GAP_Y = 14;
     private static final int PADDING = 6;
     private static final int HEADER = 30;
-    private static final int FOOTER = 26;
-    private static final int FOOTER_GAP = 4;
+    private static final int FOOTER_GAP = 3;
     private static final int QUANTITY_WIDTH = 36;
     private static final int BUTTON_HEIGHT = 18;
+    private static final int FOOTER = BUTTON_HEIGHT * 2 + FOOTER_GAP + PADDING;
     private static final int CLOSE_WIDTH = 18;
     private static final int CLOSE_HEIGHT = 20;
-    private static final int LEGEND_HEIGHT = 14;
     private static final int TREE_INSET = 4;
     private static final int RESIZE_BAND = 5;
     private static final float MIN_SCALE = 0.25F;
-    private static final float MIN_AUTOFIT_SCALE = 0.85F;
+    private static final float MIN_AUTOFIT_SCALE = 0.8F;
     private static final float MAX_SCALE = 4.0F;
     private static final float ZOOM_STEP = 1.15F;
     /** 面板被自己的按钮关掉后，继续吞掉原区域输入的时间，用于躲开双击的第二下。 */
@@ -90,11 +89,18 @@ public final class CraftTreeOverlay {
     private static final Theme CRATE = new Theme(
         "anvilautotree.gui.title.crate", 0xFFCFB595, 0xFFD8AD77, 0xFFF1D3AA, 0xFF8A603B, 0xFFAD9478, 0xFFE9C18C
     );
+    private static final Theme SMALL_CRATE = new Theme(
+        "anvilautotree.gui.title.small_crate", CRATE.frame(), CRATE.header(), CRATE.headerLight(), CRATE.headerDark(), CRATE.viewport(), CRATE.hover()
+    );
+    private static final Theme ADDON_CRATE = new Theme(
+        "anvilautotree.gui.title.addon_crate", 0xFFACC5C2, 0xFF85C4BD, 0xFFC0E6DF, 0xFF416C6B, 0xFF91A9A8, 0xFFA5DCD3
+    );
     private Theme theme = HYPERDIMENSION;
     private boolean structurePacking;
     private boolean smithing;
     private boolean pickBlock;
     private StorageKind storageKind = StorageKind.HYPERDIMENSION;
+    private boolean outputToStorage = true;
 
     private boolean visible;
     private List<CraftNodePayload> nodes = List.of();
@@ -265,6 +271,8 @@ public final class CraftTreeOverlay {
             case HYPERDIMENSION -> HYPERDIMENSION;
             case SHULKER -> SHULKER;
             case LARGE_CRATE -> CRATE;
+            case CRATE -> SMALL_CRATE;
+            case ADDON_CRATE -> ADDON_CRATE;
         };
         quantityInput.setEditable(!layoutPreview && kind.supportsBatch());
         this.quantity = quantity;
@@ -451,6 +459,7 @@ public final class CraftTreeOverlay {
             case HYPERDIMENSION -> BuiltInRegistries.ITEM.getOptional(HYPERDIMENSION_ICON).orElse(Items.ENDER_EYE);
             case SHULKER -> BuiltInRegistries.ITEM.getOptional(SHULKER_ICON).orElse(Items.SHULKER_SHELL);
             case LARGE_CRATE -> BuiltInRegistries.ITEM.getOptional(CRATE_ICON).orElse(Items.BARREL);
+            case CRATE, ADDON_CRATE -> dev.dubhe.anvilcraft.init.block.ModBlocks.CRATE.get().asItem();
         }).getDefaultInstance();
         graphics.renderItem(storageIcon, viewX + 4, panelY + 8);
         int titleX = viewX + 23;
@@ -478,14 +487,14 @@ public final class CraftTreeOverlay {
             renderTree(graphics, viewX, viewY, viewWidth, viewHeight);
         }
 
-        int legendY = viewY + viewHeight + 5;
-        renderLegend(graphics, font, viewX, legendY, viewWidth);
+        int statusY = viewY + viewHeight + 5;
         for (int index = 0; index < statusLines.size(); index++) {
-            graphics.drawString(font, statusLines.get(index), viewX, legendY + LEGEND_HEIGHT + index * 10,
+            graphics.drawString(font, statusLines.get(index), viewX, statusY + index * 10,
                 planning ? INK : BORDER_MISSING, false);
         }
         if (status != null && !planning && inRect(mouseX, mouseY,
-            viewX, legendY + LEGEND_HEIGHT, viewWidth, statusLines.size() * 10)) {
+            viewX, statusY, viewWidth, statusLines.size() * 10)
+            && font.split(status, Math.max(40, viewWidth)).size() > statusLines.size()) {
             graphics.renderTooltip(font, status, mouseX, mouseY);
         }
 
@@ -517,23 +526,18 @@ public final class CraftTreeOverlay {
         graphics.fill(x + 2, y + 2, x + width - 2, y + height - 2, fill);
     }
 
-    private void renderLegend(GuiGraphics graphics, Font font, int x, int y, int width) {
-        Component stored = Component.translatable("anvilautotree.gui.legend_stored");
-        Component craft = Component.translatable("anvilautotree.gui.legend_craft");
-        Component missing = Component.translatable("anvilautotree.gui.legend_missing");
-        int totalWidth = font.width(stored) + font.width(craft) + font.width(missing) + 40;
-        if (totalWidth <= width) {
-            int left = x + (width - totalWidth) / 2;
-            left = drawLegendEntry(graphics, font, stored, left, y, BORDER_SATISFIED);
-            left = drawLegendEntry(graphics, font, craft, left, y, BORDER_CRAFT);
-            drawLegendEntry(graphics, font, missing, left, y, BORDER_MISSING);
-        }
+    private void renderLegend(GuiGraphics graphics, Font font, Rect2i bounds) {
+        int x = bounds.getX();
+        int y = bounds.getY() + 5;
+        int step = Math.min(50, bounds.getWidth() / 3);
+        drawLegendEntry(graphics, font, "anvilautotree.gui.legend_stored", x, y, step, BORDER_SATISFIED);
+        drawLegendEntry(graphics, font, "anvilautotree.gui.legend_craft", x + step, y, step, BORDER_CRAFT);
+        drawLegendEntry(graphics, font, "anvilautotree.gui.legend_missing", x + step * 2, y, step, BORDER_MISSING);
     }
 
-    private static int drawLegendEntry(GuiGraphics graphics, Font font, Component label, int x, int y, int color) {
+    private static void drawLegendEntry(GuiGraphics graphics, Font font, String key, int x, int y, int width, int color) {
         graphics.fill(x, y + 1, x + 6, y + 7, color);
-        graphics.drawString(font, label, x + 9, y, INK, false);
-        return x + 16 + font.width(label);
+        graphics.drawString(font, fitLabel(font, Component.translatable(key), width - 10), x + 8, y, INK, false);
     }
 
     private int closeX() {
@@ -552,9 +556,9 @@ public final class CraftTreeOverlay {
         return lines.subList(0, Math.min(lines.size(), maxLines));
     }
 
-    private static boolean isJeiScreen(Screen screen) {
+    private static boolean isRecipeViewerScreen(Screen screen) {
         String name = screen.getClass().getName();
-        return name.startsWith("mezz.jei.");
+        return name.startsWith("mezz.jei.") || name.startsWith("dev.emi.emi.screen.");
     }
 
     /**
@@ -568,7 +572,7 @@ public final class CraftTreeOverlay {
             return false;
         }
         Minecraft minecraft = Minecraft.getInstance();
-        return minecraft.screen != null && !isJeiScreen(minecraft.screen);
+        return minecraft.screen != null && !isRecipeViewerScreen(minecraft.screen);
     }
 
     private void renderTree(GuiGraphics graphics, int viewX, int viewY, int viewWidth, int viewHeight) {
@@ -809,7 +813,22 @@ public final class CraftTreeOverlay {
         return Math.max(12, (int) Math.min(viewWidth, viewWidth * (long) viewWidth / total));
     }
 
+    public void setOptions(boolean toStorage) {
+        this.outputToStorage = toStorage;
+    }
+
+    private Rect2i inventoryOptionsBounds() {
+        return footer.inventory();
+    }
+
+    public boolean outputToStorage() { return outputToStorage; }
+
     private void renderFooter(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
+        renderLegend(graphics, font, footer.legend());
+        renderInventoryOption(graphics, font, mouseX, mouseY);
+        Rect2i quantityLabel = footer.quantityLabel();
+        graphics.drawString(font, fitLabel(font, Component.translatable("anvilautotree.gui.order_quantity"),
+            quantityLabel.getWidth()), quantityLabel.getX(), quantityLabel.getY() + 5, INK, false);
         renderButton(graphics, font, structurePacking ? "anvilautotree.gui.structure_pack" : "anvilautotree.gui.confirm",
             footer.confirm(), mouseX, mouseY, !layoutPreview && confirmEnabled && validQuantityInput && !busy, false,
             0);
@@ -819,22 +838,20 @@ public final class CraftTreeOverlay {
         renderButton(graphics, font, "anvilautotree.gui.cancel", footer.cancel(), mouseX, mouseY, !layoutPreview, false,
             2);
         if (recipeChoices != null) return;
-        if (!layoutPreview && inRect(mouseX, mouseY, footer.quantity())) {
-            if (!storageKind.supportsBatch()) {
-                graphics.renderTooltip(font, Component.translatable("anvilautotree.error.crate_single_only"), mouseX, mouseY);
-            } else {
-                String hint = structurePacking ? "anvilautotree.gui.structure_quantity_hint" : "anvilautotree.gui.quantity_hint";
-                List<Component> lines = new ArrayList<>();
-                lines.add(Component.translatable(hint, storageKind.maxOrderQuantity()));
-                lines.add(Component.translatable("anvilautotree.gui.quantity_scroll"));
-                if (!structurePacking && (pickBlock || quantity > 1) && root >= 0 && !planning && confirmEnabled) {
-                    long output = nodes.get(root).required();
-                    if (output > quantity) {
-                        lines.add(Component.translatable("anvilautotree.gui.quantity_rounded", output));
-                    }
+        if (!layoutPreview && inRect(mouseX, mouseY, inventoryOptionsBounds())) {
+            graphics.renderTooltip(font, Component.translatable("anvilautotree.gui.inventory_hint"), mouseX, mouseY);
+        } else if (!layoutPreview && inRect(mouseX, mouseY, footer.quantity())) {
+            String hint = structurePacking ? "anvilautotree.gui.structure_quantity_hint" : "anvilautotree.gui.quantity_hint";
+            List<Component> lines = new ArrayList<>();
+            lines.add(Component.translatable(hint, storageKind.maxOrderQuantity()));
+            lines.add(Component.translatable("anvilautotree.gui.quantity_scroll"));
+            if (!structurePacking && (pickBlock || quantity > 1) && root >= 0 && !planning && confirmEnabled) {
+                long roundedQuantity = nodes.get(root).required();
+                if (roundedQuantity > quantity) {
+                    lines.add(Component.translatable("anvilautotree.gui.quantity_rounded", roundedQuantity));
                 }
-                graphics.renderTooltip(font, lines, Optional.empty(), mouseX, mouseY);
             }
+            graphics.renderTooltip(font, lines, Optional.empty(), mouseX, mouseY);
         } else if (!layoutPreview && inRect(mouseX, mouseY, footer.filter())) {
             graphics.renderTooltip(font, List.of(
                 Component.translatable("anvilautotree.gui.next_shortage"),
@@ -848,10 +865,33 @@ public final class CraftTreeOverlay {
             }
             graphics.renderTooltip(font, Component.translatable(
                 structurePacking
-                    ? (pickBlock ? "anvilautotree.gui.structure_inventory_hint" : "anvilautotree.gui.structure_pack_hint")
+                    ? (pickBlock || storageKind.isCrate() ? "anvilautotree.gui.structure_inventory_hint" : "anvilautotree.gui.structure_pack_hint")
                     : (pickBlock ? "anvilautotree.gui.pick_hint"
                         : smithing || quantity > 1 ? "anvilautotree.gui.batch_hint" : "anvilautotree.gui.confirm_hint")), mouseX, mouseY);
         }
+    }
+
+    private void renderInventoryOption(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
+        Rect2i bounds = footer.inventory();
+        boolean enabled = !layoutPreview && !busy;
+        boolean selected = AutoCraftClientConfig.useInventory();
+        boolean hovered = enabled && inRect(mouseX, mouseY, bounds);
+        if (windowChrome != null) {
+            windowChrome.renderButton(3, graphics, enabled, hovered, false);
+        } else {
+            bevel(graphics, bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight(),
+                !enabled ? 0xFFB7B7B7 : hovered ? theme.hover() : SILVER, LIGHT_EDGE, DARK_EDGE);
+        }
+        int switchX = bounds.getX() + bounds.getWidth() - 24;
+        int switchY = bounds.getY() + 4;
+        bevel(graphics, switchX, switchY, 19, 10,
+            selected ? BORDER_SATISFIED : 0xFF777777, DARK_EDGE, LIGHT_EDGE);
+        int thumbX = switchX + (selected ? 10 : 2);
+        graphics.fill(thumbX, switchY + 2, thumbX + 7, switchY + 8,
+            enabled ? LIGHT_EDGE : 0xFFC6C6C6);
+        graphics.drawString(font, fitLabel(font, Component.translatable("anvilautotree.gui.inventory_source"),
+            Math.max(1, switchX - bounds.getX() - 9)), bounds.getX() + 5, bounds.getY() + 5,
+            INK, false);
     }
 
     private void layoutQuantityInput(Rect2i bounds) {
@@ -899,21 +939,27 @@ public final class CraftTreeOverlay {
 
     private Footer createFooter() {
         int x = panelX + PADDING;
-        int y = panelY + panelHeight - FOOTER + 3;
-        int total = Math.max(4, panelWidth - PADDING * 2 - FOOTER_GAP * 3);
-        int quantityWidth = Math.min(QUANTITY_WIDTH, total / 4);
-        int buttonSpace = total - quantityWidth;
-        int cancelWidth = Math.max(1, buttonSpace / 4);
-        int confirmWidth = Math.max(1, (buttonSpace - cancelWidth) / 2);
-        int filterWidth = Math.max(1, buttonSpace - cancelWidth - confirmWidth);
-        Rect2i confirm = new Rect2i(x, y, confirmWidth, BUTTON_HEIGHT);
-        Rect2i quantity = new Rect2i(x + confirmWidth + FOOTER_GAP, y, quantityWidth, BUTTON_HEIGHT);
-        Rect2i filter = new Rect2i(quantity.getX() + quantityWidth + FOOTER_GAP, y, filterWidth, BUTTON_HEIGHT);
-        Rect2i cancel = new Rect2i(filter.getX() + filterWidth + FOOTER_GAP, y, cancelWidth, BUTTON_HEIGHT);
-        return new Footer(confirm, quantity, filter, cancel);
+        int y = panelY + panelHeight - FOOTER;
+        int width = panelWidth - PADDING * 2;
+        int right = x + width;
+        int inventoryWidth = 84;
+        Rect2i legend = new Rect2i(x, y, width - inventoryWidth - FOOTER_GAP, BUTTON_HEIGHT);
+        Rect2i inventory = new Rect2i(right - inventoryWidth, y, inventoryWidth, BUTTON_HEIGHT);
+
+        int actionsY = y + BUTTON_HEIGHT + FOOTER_GAP;
+        Rect2i quantityLabel = new Rect2i(x, actionsY, 20, BUTTON_HEIGHT);
+        Rect2i quantity = new Rect2i(x + quantityLabel.getWidth() + FOOTER_GAP, actionsY, QUANTITY_WIDTH, BUTTON_HEIGHT);
+        int filterWidth = Math.max(44, width / 5);
+        Rect2i filter = new Rect2i(quantity.getX() + QUANTITY_WIDTH + FOOTER_GAP, actionsY, filterWidth, BUTTON_HEIGHT);
+        int cancelWidth = Math.max(42, width / 5);
+        Rect2i cancel = new Rect2i(right - cancelWidth, actionsY, cancelWidth, BUTTON_HEIGHT);
+        int confirmX = filter.getX() + filterWidth + FOOTER_GAP;
+        Rect2i confirm = new Rect2i(confirmX, actionsY, cancel.getX() - confirmX - FOOTER_GAP, BUTTON_HEIGHT);
+        return new Footer(confirm, quantity, filter, cancel, legend, inventory, quantityLabel);
     }
 
-    private record Footer(Rect2i confirm, Rect2i quantity, Rect2i filter, Rect2i cancel) {
+    private record Footer(Rect2i confirm, Rect2i quantity, Rect2i filter, Rect2i cancel,
+                          Rect2i legend, Rect2i inventory, Rect2i quantityLabel) {
     }
 
     /**
@@ -935,9 +981,6 @@ public final class CraftTreeOverlay {
         boolean validBeforeClick = validQuantityInput;
         if (!layoutPreview && inRect(mouseX, mouseY, footer.quantity())) {
             pressConsumed = true;
-            if (!storageKind.supportsBatch()) {
-                return true;
-            }
             boolean alreadyFocused = quantityInput.isFocused();
             quantityInput.setFocused(true);
             quantityInput.mouseClicked(mouseX, mouseY, button);
@@ -945,6 +988,12 @@ public final class CraftTreeOverlay {
                 quantityInput.setCursorPosition(quantityInput.getValue().length());
                 quantityInput.setHighlightPos(0);
             }
+            return true;
+        }
+        if (!layoutPreview && inRect(mouseX, mouseY, inventoryOptionsBounds())) {
+            pressConsumed = true;
+            if (editingQuantity()) finishQuantityEdit();
+            if (!busy) AutoCraftClient.toggleInventoryIngredients();
             return true;
         }
         if (editingQuantity()) {
@@ -1261,7 +1310,7 @@ public final class CraftTreeOverlay {
     }
 
     private boolean canSendToGrid() {
-        return storageKind == StorageKind.HYPERDIMENSION && quantity > 1 && !structurePacking && !pickBlock;
+        return false;
     }
 
     private void tryConfirm(boolean toGrid) {
@@ -1314,10 +1363,11 @@ public final class CraftTreeOverlay {
             footer = createFooter();
             layoutQuantityInput(footer.quantity());
             if (windowChrome == null && ModList.get().isLoaded("anvillib_ui")) {
-                windowChrome = new AnvilLibWindow();
+                windowChrome = new AnvilLibWindow(4);
             }
             if (windowChrome != null) {
                 windowChrome.layout(panelX, panelY, panelWidth, panelHeight, footer.confirm(), footer.filter(), footer.cancel());
+                windowChrome.layoutButton(3, footer.inventory());
             }
         }
 
@@ -1339,7 +1389,7 @@ public final class CraftTreeOverlay {
     }
 
     private int viewHeight(int statusLineCount) {
-        return Math.max(1, panelHeight - HEADER - FOOTER - LEGEND_HEIGHT - PADDING - statusLineCount * 10);
+        return Math.max(1, panelHeight - HEADER - FOOTER - PADDING - statusLineCount * 10);
     }
 
     private void rebuild() {

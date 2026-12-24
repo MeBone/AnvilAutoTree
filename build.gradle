@@ -25,6 +25,7 @@ repositories {
         url = 'https://maven.blamejared.com/'
     }
     mavenCentral()
+    maven { url = 'https://maven.terraformersmc.com/releases/' }
 }
 
 neoForge {
@@ -47,6 +48,15 @@ neoForge {
 }
 
 dependencies {
+    def localEmi = file('build/compat-deps/emi-1.1.24+1.21.1+neoforge.jar')
+    if (localEmi.isFile()) {
+        compileOnly files(localEmi)
+        if (providers.gradleProperty('emiRuntime').map { it.toBoolean() }.getOrElse(false)) {
+            runtimeOnly files(localEmi)
+        }
+    } else {
+        compileOnly 'dev.emi:emi-neoforge:1.1.24+1.21.1:api'
+    }
     if (providers.gradleProperty('localModDir').isPresent()) {
         def localMods = file(providers.gradleProperty('localModDir').get())
         compileOnly fileTree(dir: localMods, include: '*.jar')

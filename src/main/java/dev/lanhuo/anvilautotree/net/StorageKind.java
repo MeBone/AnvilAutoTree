@@ -7,7 +7,9 @@ import io.netty.buffer.ByteBuf;
 public enum StorageKind {
     HYPERDIMENSION(1, 1024),
     SHULKER(12, 64),
-    LARGE_CRATE(144, 1);
+    LARGE_CRATE(144, 1024),
+    CRATE(144, 1024),
+    ADDON_CRATE(144, 1024);
 
     public static final StreamCodec<ByteBuf, StorageKind> STREAM_CODEC = ByteBufCodecs.VAR_INT.map(
         index -> index >= 0 && index < values().length ? values()[index] : HYPERDIMENSION,
@@ -25,6 +27,10 @@ public enum StorageKind {
 
     public int craftsPerTick(int baseParallelism) {
         return Math.max(1, baseParallelism / divisor);
+    }
+
+    public boolean isCrate() {
+        return this == LARGE_CRATE || this == CRATE || this == ADDON_CRATE;
     }
 
     public boolean supportsBatch() {

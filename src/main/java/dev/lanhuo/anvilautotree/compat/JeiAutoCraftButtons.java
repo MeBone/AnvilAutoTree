@@ -91,13 +91,13 @@ final class JeiAutoCraftButtons {
         public void updateState(IButtonState state) {
             Target<R> target = target();
             state.setVisible(target != null);
-            state.setActive(target != null && target.transfer().canPlan(target.menu(), layout.getRecipe(),
-                layout.getRecipeSlotsView(), Minecraft.getInstance().player));
+            state.setActive(target != null && canPlan(target,Minecraft.getInstance().player));
         }
 
         @Override
         public void getTooltips(ITooltipBuilder tooltip) {
-            tooltip.add(Component.translatable("anvilautotree.jei.open_tree"));
+            tooltip.add(Component.translatable(AutoCraftJeiPlugin.craftingLocked()
+                ? "anvilautotree.error.not_unlocked" : "anvilautotree.jei.open_tree"));
         }
 
         @Override
@@ -105,16 +105,24 @@ final class JeiAutoCraftButtons {
             Target<R> target = target();
             var player = Minecraft.getInstance().player;
             if (target == null || player == null
-                || !target.transfer().canPlan(target.menu(), layout.getRecipe(), layout.getRecipeSlotsView(), player)) {
+                || !canPlan(target,player)) {
                 return false;
             }
             if (!input.isSimulate()) {
-                target.transfer().startPlan(target.menu(), layout.getRecipe(), layout.getRecipeSlotsView(), player, Screen.hasShiftDown());
+                if (target.crate()!=null && layout.getRecipe() instanceof RecipeHolder<?> holder)
+                    AutoCraftClient.plan(target.menu(),target.crate(),holder,player,null);
+                else target.transfer().startPlan(target.menu(), layout.getRecipe(), layout.getRecipeSlotsView(), player, Screen.hasShiftDown());
                 if (runtime.get().getRecipesGui() instanceof Screen recipes && Minecraft.getInstance().screen == recipes) {
                     recipes.onClose();
                 }
             }
             return true;
+        }
+
+        private boolean canPlan(Target<R> target,net.minecraft.world.entity.player.Player player) {
+            return player != null && !AutoCraftJeiPlugin.craftingLocked()
+                && (target.crate()!=null || target.transfer().canPlan(target.menu(),layout.getRecipe(),
+                layout.getRecipeSlotsView(),player));
         }
 
         private Target<R> target() {
@@ -124,8 +132,18 @@ final class JeiAutoCraftButtons {
                 return null;
             }
             AbstractContainerMenu menu = screen.getMenu();
+            return target(menu,jei);
+        }
+
+        private Target<R> target(AbstractContainerMenu menu,IJeiRuntime jei) {
+            var source = StorageRecipeTransfer.sourcePosition(menu);
+            if (source.isEmpty()) return null;
+            if (dev.lanhuo.anvilautotree.api.CrateSources.isCrate(Minecraft.getInstance().level,source.get()))
+                return new Target<>(menu,null,source.get());
             var handler = jei.getRecipeTransferManager().getRecipeTransferHandler(menu, layout.getRecipeCategory()).orElse(null);
-            return handler instanceof StorageRecipeTransfer<AbstractContainerMenu, R> transfer ? new Target<>(menu, transfer) : null;
+            if (handler == null) return null;
+            var wrapped = StorageRecipeTransfer.wrap(menu, layout.getRecipeCategory().getRecipeType(), handler);
+            return wrapped instanceof StorageRecipeTransfer<AbstractContainerMenu, R> transfer ? new Target<>(menu, transfer,null) : null;
         }
     }
 
@@ -140,14 +158,14 @@ final class JeiAutoCraftButtons {
             var menu = menu();
             boolean available = menu != null && position(menu).isPresent();
             state.setVisible(available);
-            state.setActive(available);
+            state.setActive(available && !AutoCraftJeiPlugin.craftingLocked());
         }
 
         @Override
         public boolean onPress(IJeiUserInput input) {
             var menu = menu();
             var minecraft = Minecraft.getInstance();
-            if (menu == null || minecraft.player == null) return false;
+            if (menu == null || minecraft.player == null || AutoCraftJeiPlugin.craftingLocked()) return false;
             var pos = position(menu).orElse(null);
             if (pos == null) return false;
             if (!input.isSimulate()) {
@@ -178,7 +196,8 @@ final class JeiAutoCraftButtons {
 
         @Override
         public void getTooltips(ITooltipBuilder tooltip) {
-            tooltip.add(Component.translatable("anvilautotree.jei.open_tree"));
+            tooltip.add(Component.translatable(AutoCraftJeiPlugin.craftingLocked()
+                ? "anvilautotree.error.not_unlocked" : "anvilautotree.jei.open_tree"));
         }
 
         private AbstractContainerMenu menu() {
@@ -193,11 +212,11 @@ final class JeiAutoCraftButtons {
             if (SmithingWork.supports(recipe.value())
                 && !(menu instanceof dev.dubhe.anvilcraft.client.gui.screen.StorageMenu)) return java.util.Optional.empty();
             return StorageRecipeTransfer.sourcePosition(menu).filter(pos -> level != null
-                && (!level.hasChunkAt(pos) || !(level.getBlockEntity(pos) instanceof
-                    dev.dubhe.anvilcraft.block.entity.storage.LargeCrateBlockEntity)));
+                && (recipe.value() instanceof dev.dubhe.anvilcraft.recipe.multiblock.IMultiblockRecipe
+                    || !dev.lanhuo.anvilautotree.api.CrateSources.isCrate(level,pos)));
         }
     }
 
-    private record Target<R>(AbstractContainerMenu menu, StorageRecipeTransfer<AbstractContainerMenu, R> transfer) {
+    private record Target<R>(AbstractContainerMenu menu, StorageRecipeTransfer<AbstractContainerMenu, R> transfer,net.minecraft.core.BlockPos crate) {
     }
 }
