@@ -1,0 +1,34 @@
+package dev.lanhuo.anvilautotree.block;
+
+import net.minecraft.core.BlockPos;
+import net.minecraft.world.level.BlockGetter;
+import net.minecraft.world.level.block.BaseEntityBlock;
+import net.minecraft.world.level.block.RenderShape;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.VoxelShape;
+
+/** A stationary decoration. Rotation and bounce are local to the renderer. */
+public final class TranscendentPigBlock extends BaseEntityBlock {
+    // Picking the pig should not depend on which animation frame the client sees.
+    private static final VoxelShape OUTLINE = box(1, 0, 1, 15, 11, 15);
+
+    public TranscendentPigBlock(Properties properties) {
+        super(properties);
+    }
+
+    @Override
+    protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+        return OUTLINE;
+    }
+
+    @Override
+    protected RenderShape getRenderShape(BlockState state) {
+        return RenderShape.INVISIBLE;
+    }
+
+    @Override
+    public TranscendentPigBlockEntity newBlockEntity(BlockPos pos, BlockState state) {
+        return new TranscendentPigBlockEntity(pos, state);
+    }
+}

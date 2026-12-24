@@ -30,6 +30,7 @@ public final class CraftJob {
     private final boolean pickBlock;
     private final Supplier<Component> packing;
     private final boolean fillIngredients;
+    private final boolean toInventory;
     private final BiPredicate<ItemStack, Integer> gridDelivery;
     private int pendingOutput;
     private boolean deliveredToHand;
@@ -41,6 +42,12 @@ public final class CraftJob {
 
     public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind, int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
                     BiPredicate<ItemStack, Integer> gridDelivery, boolean fillIngredients) {
+        this(player, storage, steps, kind, requestId, quantity, pickBlock, packing, gridDelivery, fillIngredients, false);
+    }
+
+    public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind, int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
+                    BiPredicate<ItemStack, Integer> gridDelivery, boolean fillIngredients, boolean toInventory) {
+        this.toInventory = toInventory;
         this.player = player;
         this.storage = storage;
         this.steps = List.copyOf(steps);
@@ -54,10 +61,19 @@ public final class CraftJob {
         this.fillIngredients = fillIngredients;
     }
 
-    /**
-     * 推进至多 {@code budget} 次合成，返回实际消耗的次数。
-     */
+    private java.util.function.BooleanSupplier validateSource;
+
+    CraftJob guardSource(java.util.function.BooleanSupplier check) {
+        validateSource=check;
+        return this;
+    }
+
     public long tick(long budget) {
+        if (validateSource!=null && !validateSource.getAsBoolean()) {
+            failure=Component.translatable("anvilautotree.error.storage_changed");
+            abort();
+            return 0;
+        }
         if (stepIndex == 0 && craftsInStep == 0) {
             for (var guard : smithingGuards) {
                 if ((failure = guard.validate(storage)) != null) {
@@ -71,6 +87,9 @@ public final class CraftJob {
             CraftStep step = this.steps.get(this.stepIndex);
             int remaining = step.crafts() - this.craftsInStep;
             int crafts = (int) Math.min(remaining, budget - used);
+            // With multiple fluid types, keep every drained dose recoverable as a real
+            // filled container if another port changes while the operation is running.
+            if (step.refills().size() > 1) crafts = 1;
             if (crafts <= 0) {
                 break;
             }
@@ -123,7 +142,7 @@ public final class CraftJob {
             if (this.failed) {
                 message = error;
             } else if (!this.fillIngredients) {
-                message = Component.translatable(this.pickBlock
+                message = Component.translatable(this.pickBlock || kind.isCrate()
                     ? "anvilautotree.status.structure_inventory_packed" : "anvilautotree.status.structure_packed");
             }
         } else if (!this.failed && this.pickBlock) {
@@ -152,38 +171,68 @@ public final class CraftJob {
     }
 
     private boolean execute(CraftStep step, int crafts) {
+        // Recheck the original before each batch. Never debit the other
+        // ingredients if another order removed it after the preview.
+        if (step.retained() > 0 && storage.count(step.output()) < step.retained()) return false;
         if (step.smithing() != null && (failure = step.smithing().validate(storage)) != null) return false;
-        List<ItemStack> consumed = new ArrayList<>(step.ingredients().size());
-        for (IngredientChoice ingredient : step.ingredients()) {
-            long needed = (long) ingredient.perCraft() * crafts;
-            int amount = (int) Math.min(needed, Integer.MAX_VALUE);
-            int extracted = this.storage.extract(ingredient.key().proto(), amount, false);
-            if (extracted > 0) {
-                consumed.add(ingredient.key().proto().copyWithCount(extracted));
-            }
-            if (extracted < amount) {
-                // 中途缺料时优先把已经扣掉的原料退回仓储。
-                for (ItemStack stack : consumed) {
-                    while (!stack.isEmpty()) {
-                        ItemStack leftover = this.storage.insert(stack.split(stack.getMaxStackSize()));
-                        if (!leftover.isEmpty()) this.giveBack(leftover);
-                    }
-                }
-                return false;
+        var consumed = new ArrayList<ItemStack>(step.ingredients().size());
+        for (var ingredient : step.ingredients()) {
+            if (isRefilled(step, ingredient)) continue;
+            if (!take(consumed, ingredient.key().proto(), Math.multiplyExact(ingredient.perCraft(), crafts))) {
+                return refund(consumed);
             }
         }
-        if (step.fill() != null) {
-            if (!step.fill().drain(crafts)) {
-                for (var stack : consumed) deliverOutput(stack, stack.getCount(), false);
-                return false;
-            }
-        } else if (step.smithing() == null) {
+        if (step.fill() != null && !step.fill().drain(crafts)) return refund(consumed);
+        if (!step.refills().isEmpty() && !refill(step, crafts, consumed)) return refund(consumed);
+        if (step.fill() == null && step.smithing() == null) {
             for (var ingredient : step.ingredients()) {
+                if (isRefilled(step, ingredient)) continue;
                 var remainder = FluidFill.remainder(ingredient.key().proto());
                 if (!remainder.isEmpty()) deliverOutput(remainder, remainder.getCount() * ingredient.perCraft() * crafts, false);
             }
         }
         this.insertOutput(step, crafts);
+        return true;
+    }
+
+    private static boolean isRefilled(CraftStep step, IngredientChoice ingredient) {
+        for (var loop : step.refills()) {
+            if (ItemStack.isSameItemSameComponents(ingredient.key().proto(), loop.fill().result())) return true;
+        }
+        return false;
+    }
+
+    private boolean take(List<ItemStack> consumed, ItemStack stack, int needed) {
+        if (needed == 0) return true;
+        int extracted = storage.extract(stack, needed, false);
+        if (extracted > 0) consumed.add(stack.copyWithCount(extracted));
+        return extracted == needed;
+    }
+
+    private boolean refund(List<ItemStack> consumed) {
+        for (var stack : consumed) deliverOutput(stack, stack.getCount(), false);
+        return false;
+    }
+
+    // Net a tick's consecutive rounds together. A bucket already filled at the start
+    // of this tick supplies both one dose and the empty bucket for subsequent rounds.
+    private boolean refill(CraftStep step, int crafts, List<ItemStack> consumed) {
+        for (var loop : step.refills()) {
+            int stocked = loop.fromStock(craftsInStep, crafts);
+            int empty = loop.empties(craftsInStep);
+            if (!take(consumed, loop.fill().result(), stocked) || !take(consumed, loop.fill().container(), empty))
+                return false;
+            int doses = loop.perCraft() * crafts - stocked;
+            if (doses > 0 && !loop.fill().drain(doses)) return false;
+            if (empty > 0 && step.refills().size() > 1) {
+                // A later failure must refund the fluid too, as a filled item.
+                consumed.set(consumed.size() - 1, loop.fill().result().copyWithCount(empty));
+            }
+        }
+        for (var loop : step.refills()) {
+            int returned = loop.fromStock(craftsInStep, crafts) + loop.empties(craftsInStep);
+            deliverOutput(loop.fill().container(), returned, false);
+        }
         return true;
     }
 
@@ -197,7 +246,23 @@ public final class CraftJob {
             this.pendingOutput += count;
             return;
         }
-        this.deliverOutput(step.output(), count, this.pickBlock && this.packing == null && finalStep);
+        if (this.toInventory && finalStep && !this.pickBlock) {
+            this.deliverToInventory(step.output(), count);
+        } else {
+            this.deliverOutput(step.output(), count, this.pickBlock && this.packing == null && finalStep);
+        }
+    }
+
+    private void deliverToInventory(ItemStack stack, int remaining) {
+        while (remaining > 0) {
+            int count = Math.min(remaining, Math.max(1, stack.getMaxStackSize()));
+            ItemStack output = stack.copyWithCount(count);
+            this.player.getInventory().add(output);
+            if (!output.isEmpty()) this.deliverOutput(output, output.getCount(), false);
+            remaining -= count;
+        }
+        this.player.getInventory().setChanged();
+        this.player.containerMenu.broadcastChanges();
     }
 
     private void deliverOutput(ItemStack stack, int remaining, boolean toHand) {

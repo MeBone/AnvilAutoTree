@@ -10,16 +10,12 @@ import net.neoforged.neoforge.common.ModConfigSpec;
  */
 public final class AutoCraftConfig {
     public static final ModConfigSpec SPEC;
-    public static final ModConfigSpec.BooleanValue USE_PLAYER_INVENTORY;
     public static final ModConfigSpec.IntValue PARALLEL;
     public static final ModConfigSpec.IntValue MAX_DEPTH;
     public static final ModConfigSpec.IntValue MAX_STEPS;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
-        USE_PLAYER_INVENTORY = builder
-            .comment("Allow crafting to consume items from the player inventory.")
-            .define("usePlayerInventory", false);
         PARALLEL = builder
             .comment("超维存储用此值，潜影集装箱取 1/12，大型板条箱取 1/144。向下取整，最少 1 次")
             .defineInRange("parallel", 1024, 1, 1_000_000);

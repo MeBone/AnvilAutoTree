@@ -24,9 +24,6 @@ public final class StorageRecipeTransfer<C extends AbstractContainerMenu, R> imp
     private static final ClassValue<Optional<Method>> SOURCE_POSITION = new ClassValue<>() {
         @Override
         protected Optional<Method> computeValue(Class<?> menuType) {
-            if (!menuType.getPackageName().startsWith("dev.dubhe.anvilcraft.")) {
-                return Optional.empty();
-            }
             for (String name : new String[]{"getSourcePos", "sourcePos"}) {
                 try {
                     Method method = menuType.getMethod(name);
@@ -59,14 +56,16 @@ public final class StorageRecipeTransfer<C extends AbstractContainerMenu, R> imp
             .orElse(handler);
     }
 
-    static Optional<BlockPos> sourcePosition(AbstractContainerMenu menu) {
+    public static Optional<BlockPos> sourcePosition(AbstractContainerMenu menu) {
         var accessor = SOURCE_POSITION.get(menu.getClass());
         if (accessor.isEmpty()) {
             return Optional.empty();
         }
         try {
             if (accessor.get().invoke(menu) instanceof BlockPos sourcePos) {
-                return Optional.of(sourcePos.immutable());
+                if (menu.getClass().getPackageName().startsWith("dev.dubhe.anvilcraft.")
+                    || dev.lanhuo.anvilautotree.api.CrateSources.isCrate(net.minecraft.client.Minecraft.getInstance().level,sourcePos))
+                    return Optional.of(sourcePos.immutable());
             }
         } catch (ReflectiveOperationException exception) {
             AnvilAutoTree.LOGGER.debug("Unable to read the AnvilCraft menu's storage position", exception);
@@ -93,7 +92,8 @@ public final class StorageRecipeTransfer<C extends AbstractContainerMenu, R> imp
     public IRecipeTransferError transferRecipe(
         C menu, R recipe, IRecipeSlotsView slots, Player player, boolean maxTransfer, boolean doTransfer
     ) {
-        if (!AutoCraftClient.serverSupportsCrafting() || AutoCraftJeiPlugin.hasRecipeButton() || !(recipe instanceof RecipeHolder<?> holder)) {
+        if (!AutoCraftClient.serverSupportsCrafting() || AutoCraftJeiPlugin.hasRecipeButton()
+            || AutoCraftJeiPlugin.craftingLocked() || !(recipe instanceof RecipeHolder<?> holder)) {
             return delegate.transferRecipe(menu, recipe, slots, player, maxTransfer, doTransfer);
         }
         var check = delegate.transferRecipe(menu, recipe, slots, player, maxTransfer, false);
