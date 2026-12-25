@@ -51,8 +51,13 @@ public final class CrateSources {
 
     public static boolean isCrate(StorageBlockEntity block) {
         var type = block.getStorageType();
-        return type != null && (CrateStorage.class.isAssignableFrom(type.clazz())
-            || LargeCrateStorage.class.isAssignableFrom(type.clazz()));
+        if (type == null) return false;
+        var storageClass = type.clazz();
+        return CrateStorage.class.isAssignableFrom(storageClass)
+            || LargeCrateStorage.class.isAssignableFrom(storageClass)
+            // AnvilCraft's addon IStorageType registry lets other mods provide their own
+            // StorageBlockEntity-backed stores. Treat those as generic addon crates.
+            || !storageClass.getName().startsWith("dev.dubhe.anvilcraft.saved.storage.");
     }
 
     public static boolean isCrate(Level level, BlockPos pos) {

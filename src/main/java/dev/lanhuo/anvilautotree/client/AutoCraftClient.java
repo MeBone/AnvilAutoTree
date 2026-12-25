@@ -196,6 +196,7 @@ public final class AutoCraftClient {
      * 并回到终端界面），以及新界面是 JEI 自己的界面（侧边栏会自动隐藏，回到终端时再显示）。</p>
      */
     public static void onScreenOpening(Screen newScreen) {
+        PlasticCrateThemes.capture(newScreen);
         if (pending == null) {
             return;
         }
@@ -295,6 +296,7 @@ public final class AutoCraftClient {
             CraftTreeOverlay.LIVE.show(payload.tree(), message, canConfirm, payload.storage().kind(), quantity,
                 AutoCraftClient::changeQuantity, AutoCraftClient::confirm, AutoCraftClient::cancel);
         }
+        CraftTreeOverlay.LIVE.setCrateSkin(PlasticCrateThemes.forMenu(pending.container()));
         CraftTreeOverlay.LIVE.setDelivery(pending.recipe().value() instanceof IMultiblockRecipe, pending.pickBlock(),
             dev.lanhuo.anvilautotree.craft.SmithingWork.supports(pending.recipe().value()));
         CraftTreeOverlay.LIVE.setOptions(payload.storage().toStorage());

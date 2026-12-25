@@ -120,6 +120,7 @@ public final class CraftTreeOverlay {
     private boolean busy;
 
     private AnvilLibWindow windowChrome;
+    private CrateSkin crateSkin;
     private Footer footer;
     private int panelX;
     private int panelY;
@@ -392,6 +393,7 @@ public final class CraftTreeOverlay {
 
     public void hide() {
         visible = false;
+        crateSkin = null;
         recipeChoices = null;
         quantityInput = null;
         nodes = List.of();
@@ -446,14 +448,18 @@ public final class CraftTreeOverlay {
 
         graphics.pose().pushPose();
         graphics.pose().translate(0, 0, 300);
-        if (windowChrome != null) {
+        if (crateSkin != null) {
+            crateSkin.draw(graphics, CrateSkin.Part.FRAME, panelX, panelY, panelWidth, panelHeight);
+        } else if (windowChrome != null) {
             windowChrome.render(graphics);
         } else {
             graphics.fill(panelX + 2, panelY + 2, panelX + panelWidth + 2, panelY + panelHeight + 2, 0x66000000);
             bevel(graphics, panelX, panelY, panelWidth, panelHeight, theme.frame(), LIGHT_EDGE, DARK_EDGE);
         }
         int closeX = closeX();
-        bevel(graphics, viewX, panelY + PADDING, closeX - viewX - 3, CLOSE_HEIGHT,
+        if (crateSkin != null) crateSkin.draw(graphics, CrateSkin.Part.HEADER, viewX, panelY + PADDING,
+            closeX - viewX - 3, CLOSE_HEIGHT);
+        else bevel(graphics, viewX, panelY + PADDING, closeX - viewX - 3, CLOSE_HEIGHT,
             theme.header(), theme.headerLight(), theme.headerDark());
         ItemStack storageIcon = (switch (storageKind) {
             case HYPERDIMENSION -> BuiltInRegistries.ITEM.getOptional(HYPERDIMENSION_ICON).orElse(Items.ENDER_EYE);
@@ -473,7 +479,8 @@ public final class CraftTreeOverlay {
                 closeHovered ? theme.hover() : SILVER, LIGHT_EDGE, DARK_EDGE);
             drawCenteredLabel(graphics, font, Component.literal("×"), closeX, panelY + 12, CLOSE_WIDTH, INK);
         }
-        bevel(graphics, viewX, viewY - 2, viewWidth, viewHeight + 4, theme.viewport(), DARK_EDGE, LIGHT_EDGE);
+        if (crateSkin != null) crateSkin.draw(graphics, CrateSkin.Part.VIEW, viewX, viewY - 2, viewWidth, viewHeight + 4);
+        else bevel(graphics, viewX, viewY - 2, viewWidth, viewHeight + 4, theme.viewport(), DARK_EDGE, LIGHT_EDGE);
 
         if (root < 0) {
             // 有失败原因时底部已经在显示原因，视口里不再重复一句「没有步骤」。
@@ -645,7 +652,9 @@ public final class CraftTreeOverlay {
             graphics.renderOutline(position[0] - 1, position[1] - 1, NODE + 2, NODE + 2, 0xFFFFDF50);
         }
         graphics.renderOutline(position[0], position[1], NODE, NODE, index == focusedShortage ? 0xFFFFDF50 : borderColor(node));
-        if (hasSlotTexture) {
+        if (crateSkin != null) {
+            crateSkin.draw(graphics, CrateSkin.Part.SLOT, position[0] + 1, position[1] + 1, 18, 18);
+        } else if (hasSlotTexture) {
             graphics.blit(SLOT, position[0] + 1, position[1] + 1, 0, 0, 18, 18, 18, 18);
         } else {
             bevel(graphics, position[0] + 1, position[1] + 1, 18, 18, 0xFF8B8B8B, DARK_EDGE, LIGHT_EDGE);
@@ -823,6 +832,8 @@ public final class CraftTreeOverlay {
 
     public boolean outputToStorage() { return outputToStorage; }
 
+    void setCrateSkin(CrateSkin skin) { crateSkin = skin; }
+
     private void renderFooter(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
         renderLegend(graphics, font, footer.legend());
         renderInventoryOption(graphics, font, mouseX, mouseY);
@@ -876,7 +887,9 @@ public final class CraftTreeOverlay {
         boolean enabled = !layoutPreview && !busy;
         boolean selected = AutoCraftClientConfig.useInventory();
         boolean hovered = enabled && inRect(mouseX, mouseY, bounds);
-        if (windowChrome != null) {
+        if (crateSkin != null) {
+            crateSkin.button(graphics, bounds, enabled, hovered, selected);
+        } else if (windowChrome != null) {
             windowChrome.renderButton(3, graphics, enabled, hovered, false);
         } else {
             bevel(graphics, bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight(),
@@ -907,7 +920,9 @@ public final class CraftTreeOverlay {
         int y = bounds.getY();
         int width = bounds.getWidth();
         boolean hovered = enabled && inRect(mouseX, mouseY, bounds);
-        if (windowChrome != null) {
+        if (crateSkin != null) {
+            crateSkin.button(graphics, bounds, enabled, hovered, selected);
+        } else if (windowChrome != null) {
             windowChrome.renderButton(index, graphics, enabled, hovered, selected);
         } else {
             int fill = SILVER;

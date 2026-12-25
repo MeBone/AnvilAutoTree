@@ -104,7 +104,10 @@ public final class StorageLookup {
                 ? StorageKind.LARGE_CRATE : StorageKind.ADDON_CRATE);
             case CrateStorage crate -> Optional.of(crate.getClass()==CrateStorage.class
                 ? StorageKind.CRATE : StorageKind.ADDON_CRATE);
-            default -> Optional.empty();
+            // Any third-party BaseStorage registered through AnvilCraft's IStorageType
+            // API can use the generic addon-crate workflow and its single-store fallback.
+            default -> storage.getClass().getName().startsWith("dev.dubhe.anvilcraft.saved.storage.")
+                ? Optional.empty() : Optional.of(StorageKind.ADDON_CRATE);
         };
     }
 
