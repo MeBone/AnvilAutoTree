@@ -11,7 +11,7 @@ import net.neoforged.neoforge.network.registration.PayloadRegistrar;
  * 网络负载注册。
  */
 public final class ModPayloads {
-    private static final String PROTOCOL_VERSION = "1.1.3";
+    private static final String PROTOCOL_VERSION = "1.1.4-preview2";
 
     private ModPayloads() {
     }
@@ -19,6 +19,8 @@ public final class ModPayloads {
     public static void register(RegisterPayloadHandlersEvent event) {
         PayloadRegistrar registrar = event.registrar(PROTOCOL_VERSION).optional();
         registrar.playToServer(CraftRequestPayload.TYPE, CraftRequestPayload.STREAM_CODEC, ModPayloads::handleRequest);
+        registrar.playToClient(RodOffer.TYPE, RodOffer.CODEC,
+            (offer, ctx) -> ctx.enqueueWork(() -> AutoCraftClient.openRod(offer)));
         registrar.playToClient(CraftResponsePayload.TYPE, CraftResponsePayload.STREAM_CODEC, ModPayloads::handleResponse);
     }
 

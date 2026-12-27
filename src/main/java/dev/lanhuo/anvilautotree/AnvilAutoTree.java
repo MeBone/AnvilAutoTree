@@ -4,6 +4,8 @@ import com.mojang.logging.LogUtils;
 import dev.lanhuo.anvilautotree.block.TranscendentPigBlock;
 import dev.lanhuo.anvilautotree.block.TranscendentPigBlockEntity;
 import dev.lanhuo.anvilautotree.craft.CraftJobManager;
+import dev.lanhuo.anvilautotree.item.ProcessBoxItem;
+import dev.lanhuo.anvilautotree.craft.StandaloneProcessingProvider;
 import dev.lanhuo.anvilautotree.net.ModPayloads;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
@@ -42,6 +44,8 @@ public final class AnvilAutoTree {
         BLOCKS.registerBlock(PIG_ID, TranscendentPigBlock::new, BlockBehaviour.Properties.of()
             .mapColor(MapColor.COLOR_PURPLE).sound(SoundType.AMETHYST)
             .strength(0.3F).noCollission().noOcclusion().pushReaction(PushReaction.DESTROY));
+    public static final DeferredItem<ProcessBoxItem> PROCESS_BOX =
+        ITEMS.registerItem("process_box", ProcessBoxItem::new, new net.minecraft.world.item.Item.Properties().stacksTo(1));
     public static final DeferredItem<BlockItem> PIG =
         ITEMS.registerItem(PIG_ID, p -> new BlockItem(PIG_BLOCK.get(), p));
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<TranscendentPigBlockEntity>> PIG_ENTITY =
@@ -53,6 +57,8 @@ public final class AnvilAutoTree {
         ITEMS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
         container.registerConfig(ModConfig.Type.COMMON, AutoCraftConfig.SPEC);
+        dev.lanhuo.anvilautotree.api.ProcessingIntegration.register(StandaloneProcessingProvider.INSTANCE);
+        NeoForge.EVENT_BUS.addListener(dev.lanhuo.anvilautotree.command.AutoTreeCommands::register);
         modBus.addListener(ModPayloads::register);
         NeoForge.EVENT_BUS.addListener(AnvilAutoTree::onServerTick);
         NeoForge.EVENT_BUS.addListener(AnvilAutoTree::onServerStopping);

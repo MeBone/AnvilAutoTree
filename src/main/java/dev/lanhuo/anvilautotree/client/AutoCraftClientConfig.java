@@ -58,6 +58,10 @@ public final class AutoCraftClientConfig {
         return new LinkedHashMap<>(choices);
     }
 
+    static boolean recipeCancelled(net.minecraft.world.item.ItemStack stack) {
+        return RecipePreference.cancelled(choices, stack);
+    }
+
     static void clearRecipePreferences() {
         choices.clear();
     }

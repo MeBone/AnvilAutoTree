@@ -54,6 +54,8 @@ final class JeiAutoCraftButtons {
         registration.addRecipeButtonFactory(new IRecipeButtonControllerFactory() {
             @Override
             public <R> IIconButtonController createButtonController(IRecipeLayoutDrawable<R> layout) {
+                var extension = RecipeButtonExtensions.create(layout, runtime);
+                if (extension != null) return extension;
                 var type = layout.getRecipeCategory().getRecipeType();
                 if (layout.getRecipe() instanceof FrostSmithingCategory.Display frost) {
                     var level = Minecraft.getInstance().level;
@@ -69,7 +71,8 @@ final class JeiAutoCraftButtons {
                     || holder.value() instanceof Multiblock4DRecipe) {
                     return new DirectButton(holder, runtime, layout);
                 }
-                if (SmithingWork.supports(holder.value())) {
+                if (SmithingWork.supports(holder.value()) || dev.lanhuo.anvilautotree.api.ProcessingIntegration.supports(
+                    holder.value(), Minecraft.getInstance().level)) {
                     return new DirectButton(holder, runtime, layout);
                 }
                 if (!type.equals(RecipeTypes.CRAFTING) && !type.equals(RecipeTypes.STONECUTTING)) {

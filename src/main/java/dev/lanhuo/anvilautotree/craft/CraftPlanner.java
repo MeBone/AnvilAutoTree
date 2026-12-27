@@ -1,6 +1,7 @@
 package dev.lanhuo.anvilautotree.craft;
 
 import dev.lanhuo.anvilautotree.AutoCraftConfig;
+import dev.lanhuo.anvilautotree.api.ProcessingIntegration;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -8,6 +9,7 @@ import java.util.Deque;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import java.util.Optional;
@@ -38,26 +40,50 @@ import net.minecraft.world.item.crafting.StonecutterRecipe;
  */
 public final class CraftPlanner {
     private static final int MAX_SPLIT_TRIALS = 192;
-    private static final int MAX_CRAFTS_PER_STEP = 100_000;
+    private static final int MAX_CRAFTS_PER_STEP = 1_000_000;
 
     private final List<FluidFill> fills;
     private final Map<FluidFill, Long> fluidUsed = new HashMap<>();
     private final SmithingWork smithing;
+    private final boolean allowManualPackaging;
+    private final int maxDepth;
+    private final int maxSteps;
     private final ServerLevel level;
     private final StorageAccess storage;
     private final Map<String, ResourceLocation> preferences;
     private final Map<StackKey, Long> storedCounts = new HashMap<>();
     private final Map<StackKey, Long> produced = new HashMap<>();
     private final Map<StackKey, Long> reserved = new HashMap<>();
+    // Excess from unfinished processing belongs to the preview only. It must never
+    // make a downstream recipe executable until the player returns the product.
+    private final Map<StackKey, Long> pending = new HashMap<>();
+    private final Map<StackKey, CraftTreeNode> pendingSources = new HashMap<>();
+    private final Map<StackKey, List<ProcessingIntegration.Choice>> processes = new HashMap<>();
+    private final Map<StackKey, List<CostRoute>> costRoutes = new HashMap<>();
     // A dry run may itself encounter a tag. Bound speculative search independently of real steps.
     private int splitTrials;
     private int rootTrials;
     private int nestedTrials;
     private int trialDepth;
+    private final RouteCosts routeCosts = new RouteCosts();
     private final List<CraftStep> steps = new ArrayList<>();
     private final Deque<StackKey> path = new ArrayDeque<>();
 
     private CraftPlanner(ServerLevel level, StorageAccess storage, Map<String, ResourceLocation> preferences) {
+        this(level, storage, preferences, false);
+    }
+
+    private CraftPlanner(ServerLevel level, StorageAccess storage, Map<String, ResourceLocation> preferences,
+                         boolean allowManualPackaging) {
+        this(level, storage, preferences, allowManualPackaging,
+            AutoCraftConfig.MAX_DEPTH.get(), AutoCraftConfig.MAX_STEPS.get());
+    }
+
+    private CraftPlanner(ServerLevel level, StorageAccess storage, Map<String, ResourceLocation> preferences,
+                         boolean allowManualPackaging, int maxDepth, int maxSteps) {
+        this.allowManualPackaging = allowManualPackaging;
+        this.maxDepth = Math.max(1, maxDepth);
+        this.maxSteps = Math.max(1, maxSteps);
         this.level = level;
         this.storage = storage;
         this.fills = FluidFill.options(storage.fluidStorageId());
@@ -78,12 +104,24 @@ public final class CraftPlanner {
 
     public static SelectionResult select(ServerLevel level, StorageAccess storage, RecipeHolder<?> original,
                                          int count, boolean batch, Map<String, ResourceLocation> preferences) {
-        var planner = new CraftPlanner(level, storage, preferences);
+        return select(level, storage, original, count, batch, preferences, false);
+    }
+
+    /** Player delivery may prepare manual work. Machine planners must require real outputs. */
+    public static SelectionResult selectForPlayer(ServerLevel level, StorageAccess storage, RecipeHolder<?> original,
+                                                   int count, boolean batch, Map<String, ResourceLocation> preferences) {
+        return select(level, storage, original, count, batch, preferences, true);
+    }
+
+    private static SelectionResult select(ServerLevel level, StorageAccess storage, RecipeHolder<?> original,
+                                           int count, boolean batch, Map<String, ResourceLocation> preferences,
+                                           boolean allowManualPackaging) {
+        var planner = new CraftPlanner(level, storage, preferences, allowManualPackaging);
         var result = planner.selectTarget(original, count, batch);
-        if (!result.plan().isSuccess() && preferences.keySet().stream().anyMatch(k -> k.startsWith("ingredient/"))) {
+        if (!allowManualPackaging && !result.plan().isSuccess() && preferences.keySet().stream().anyMatch(k -> k.startsWith("ingredient/"))) {
             var automatic = new HashMap<>(preferences);
             automatic.keySet().removeIf(k -> k.startsWith("ingredient/"));
-            return new CraftPlanner(level, storage, automatic).selectTarget(original, count, batch);
+            return new CraftPlanner(level, storage, automatic, allowManualPackaging).selectTarget(original, count, batch);
         }
         return result;
     }
@@ -93,16 +131,26 @@ public final class CraftPlanner {
         var output = RecipeData.result(original.value(), level);
         if (output.isEmpty()) return single(original, count, batch);
         var preferred = preferences.get(RecipePreference.recipe(output));
+        if (RecipePreference.CANCELLED.equals(preferred))
+            return new SelectionResult(original, cancelledPlan(output, count));
         if (batch) {
             var key = protectTarget(output);
             try {
-                var node = routes(key, count, count, initialCount(key), original.id());
+                var node = routes(key, count, count, initialCount(key), original.id(), Set.of());
                 var tree = new CraftTreeNode(output, finalQuantity(),
                     initialCount(key), node.crafts(), false, node.children(), node.recipeId());
                 return new SelectionResult(original, new CraftPlan(steps, List.of(), List.of(), true, tree));
-            } catch (MissingRecipeException | TooComplexException ignored) {
-                // Rebuild the original preview with individual shortages when no route completed.
-                return new CraftPlanner(level, storage, preferences).single(original, count, true);
+            } catch (ManualProcessingException manual) {
+                return new SelectionResult(original, new CraftPlan(steps, List.of(), List.of(), true, manual.node()));
+            } catch (MissingRecipeException failure) {
+                // Preserve the chosen recipe, its processing edges and every sibling on a failed order.
+                if (allowManualPackaging && failure.node.recipeId().isPresent()) {
+                    return new SelectionResult(original, new CraftPlan(List.of(), List.of(),
+                        List.of(failure.toComponent()), true, failure.node));
+                }
+                return new CraftPlanner(level, storage, preferences, allowManualPackaging).single(original, count, true);
+            } catch (TooComplexException ignored) {
+                return new CraftPlanner(level, storage, preferences, allowManualPackaging).single(original, count, true);
             } finally {
                 path.removeLast();
             }
@@ -119,7 +167,7 @@ public final class CraftPlanner {
         options.sort(Comparator.comparing(h -> !h.id().equals(preferred)));
         SelectionResult best = null;
         for (var holder : options) {
-            var candidate = new CraftPlanner(level, storage, preferences).single(holder, count, false);
+            var candidate = new CraftPlanner(level, storage, preferences, allowManualPackaging).single(holder, count, false);
             var plan = candidate.plan();
             if (plan.isSuccess() && (plan.steps().isEmpty() || holder.id().equals(preferred))) return candidate;
             if (best == null || plan.isSuccess() && (!best.plan().isSuccess() || plan.totalCrafts() < best.plan().totalCrafts()))
@@ -140,6 +188,13 @@ public final class CraftPlanner {
 
     private int finalQuantity() {
         return steps.stream().filter(CraftStep::finalOutput).mapToInt(s -> s.output().getCount() * s.crafts()).sum();
+    }
+
+    // Explicit output orders must never become a successful zero-step craft.
+    private static CraftPlan cancelledPlan(ItemStack output, long required) {
+        return new CraftPlan(List.of(), List.of(),
+            List.of(Component.translatable("anvilautotree.alternatives.cancelled")), true,
+            CraftTreeNode.missing(output, required, 0, List.of()));
     }
 
     private SelectionResult single(RecipeHolder<?> target, int count, boolean batch) {
@@ -178,6 +233,106 @@ public final class CraftPlanner {
             produceTarget ? List.of() : gridInputs(target.value(), root, stonecutter), null, production.retained());
     }
 
+    static CraftPlan restock(ServerLevel level, StorageAccess storage, Map<StackKey,Integer> requirements,
+                              Map<StackKey,Integer> shortages, ItemStack rod, ItemStack target,
+                              Map<String,ResourceLocation> preferences) {
+        // Building-rod refill uses the same AutoTree planner as a normal order.
+        // Allowing manual processing here makes furnace/AnvilCraft process
+        // recipes become labelled process boxes instead of being reported as
+        // an ordinary missing block.  The steps remain server-authoritative
+        // and use the same storage transaction path as terminal crafting.
+        // Blueprint roots share dependency discovery and ranking with terminal
+        // orders. Only the larger number of independent roots changes the limits.
+        int blueprintDepth = Math.max(AutoCraftConfig.MAX_DEPTH.get(), 64);
+        // A single shortage may still expand into a long processing chain, so
+        // derive the step budget from the whole blueprint request rather than
+        // the number of currently missing item types.  The hard 4096 cap keeps
+        // a malformed recipe graph bounded while avoiding a false error on a
+        // legitimate large structure.
+        int blueprintSteps = Math.max(AutoCraftConfig.MAX_STEPS.get(), 4096);
+        var planner = new CraftPlanner(level, storage, preferences, true,
+            blueprintDepth, blueprintSteps);
+        // The rod has already counted supplied building blocks. Protect those, including
+        // other block types in a pattern, before exploring any conversion recipes.
+        requirements.forEach((key, total) -> {
+            long keep = total - shortages.getOrDefault(key, 0);
+            planner.reserved.put(key, Math.min(keep, planner.initialCount(key)));
+        });
+        planner.routeCosts.prepare(new ArrayList<>(shortages.keySet()));
+        var children = new ArrayList<CraftTreeNode>();
+        var errors = new ArrayList<Component>();
+        for (var entry : shortages.entrySet()) {
+            var key = entry.getKey();
+            int gap = entry.getValue();
+            if (planner.steps.size() >= planner.maxSteps) {
+                var limit = Component.translatable("anvilautotree.error.too_complex");
+                if (!errors.contains(limit)) errors.add(limit);
+                children.add(CraftTreeNode.missing(key.proto(), gap, planner.initialCount(key), List.of()));
+                continue;
+            }
+            var before = planner.snapshot();
+            try {
+                children.add(planner.ensure(key, gap));
+            } catch (ManualProcessingException manual) {
+                children.add(manual.node());
+            } catch (MissingRecipeException missing) {
+                errors.add(missing.toComponent());
+                children.add(missing.missingNode());
+            } catch (TooComplexException limit) {
+                planner.restore(before);
+                var message = Component.translatable("anvilautotree.error.too_complex");
+                if (!errors.contains(message)) errors.add(message);
+                children.add(CraftTreeNode.missing(key.proto(), gap, planner.initialCount(key), List.of()));
+            }
+        }
+        // Reuse the planned node when it is the blueprint target. Keep a distinct
+        // machine icon for blueprints whose placement materials differ from it.
+        boolean sameTarget = children.size() == 1 && (target.isEmpty()
+            || ItemStack.isSameItemSameComponents(target, children.getFirst().stack()));
+        ItemStack header = target.isEmpty() || shortages.containsKey(StackKey.of(target)) ? rod : target;
+        var tree = sameTarget ? children.getFirst()
+            : new CraftTreeNode(header, 1, 0, 1, !errors.isEmpty(), children, Optional.empty());
+        return new CraftPlan(planner.steps,List.of(),errors,true,tree);
+    }
+
+    /** Prepare one registered processing recipe as a labelled manual-work package. */
+    public static CraftPlan manualProcessing(ServerLevel level, StorageAccess storage, ResourceLocation recipeId,
+                                              int requestedItems, Map<String, ResourceLocation> preferences) {
+        var choice = ProcessingIntegration.choice(level, recipeId).orElse(null);
+        if (choice == null || choice.output().isEmpty() || requestedItems < 1) {
+            return CraftPlan.unsupported(List.of());
+        }
+        var preferred = preferences.get(RecipePreference.recipe(choice.output()));
+        if (RecipePreference.CANCELLED.equals(preferred)) return cancelledPlan(choice.output(), requestedItems);
+        if (preferred != null && !preferred.equals(recipeId)) {
+            var alternative = ProcessingIntegration.choice(level, preferred).orElse(null);
+            if (alternative != null && ItemStack.isSameItemSameComponents(choice.output(), alternative.output())) {
+                choice = alternative;
+            } else {
+                var holder = level.getRecipeManager().byKey(preferred).orElse(null);
+                if (holder != null && RecipePreference.supportsDirectCraft(holder.value())
+                    && ItemStack.isSameItemSameComponents(choice.output(), RecipeData.result(holder.value(), level)))
+                    return selectForPlayer(level, storage, holder, requestedItems, true, preferences).plan();
+            }
+        }
+        var planner = new CraftPlanner(level, storage, preferences, true);
+        int outputCount = choice.output().getCount();
+        var key = planner.protectTarget(choice.output());
+        long required = Math.ceilDiv((long) requestedItems, outputCount) * outputCount;
+        long stored = planner.initialCount(key);
+        try {
+            var tree = planner.buildProcessingPackage(choice, key, required, required, stored);
+            return new CraftPlan(planner.steps, List.of(), List.of(), true, tree);
+        } catch (MissingRecipeException missing) {
+            var tree = missing.missingNode();
+            return new CraftPlan(planner.steps, List.of(), List.of(missing.toComponent()), true, tree);
+        } catch (TooComplexException limit) {
+            return new CraftPlan(planner.steps, List.of(),
+                List.of(Component.translatable("anvilautotree.error.too_complex")), true,
+                CraftTreeNode.missing(choice.output(), required, stored, List.of()));
+        }
+    }
+
     static CraftPlan planStructure(ServerLevel level, StorageAccess storage, RecipeHolder<?> recipe, ItemStack icon, int quantity,
                                    List<IngredientChoice> materials, Map<String, ResourceLocation> preferences) {
         return new CraftPlanner(level, storage, preferences).planMaterials(recipe, false, quantity, icon, materials, List.of(), false, List.of(), null, 0);
@@ -185,9 +340,12 @@ public final class CraftPlanner {
 
     private CraftPlan planMaterials(RecipeHolder<?> target, boolean stonecutter, int quantity, ItemStack output,
                                     List<IngredientChoice> root, List<Component> initialPreview, boolean produceTarget, List<ItemStack> gridInputs, SmithingWork.Guard guard, int retained) {
+        if (RecipePreference.cancelled(preferences, output))
+            return cancelledPlan(output, (long) quantity * output.getCount());
         var preview = new ArrayList<>(initialPreview);
         List<Component> errors = new ArrayList<>();
         List<CraftTreeNode> rootChildren = new ArrayList<>();
+        boolean manualProcessing = false;
         if (retained > 0) {
             long stock = initialCount(StackKey.of(output));
             if (stock < retained) {
@@ -222,7 +380,11 @@ public final class CraftPlanner {
             }
             try {
                 rootChildren.add(ensureInput(key, entry.getValue(), quantity,
-                    produceTarget && guard == null && !stonecutter ? refills : null));
+                    produceTarget && guard == null && !stonecutter ? refills : null,
+                    alternatives(StackKey.of(output), target.id(), key)));
+            } catch (ManualProcessingException exception) {
+                manualProcessing = true;
+                rootChildren.add(exception.node());
             } catch (MissingRecipeException exception) {
                 errors.add(exception.toComponent());
                 rootChildren.add(exception.missingNode());
@@ -231,8 +393,8 @@ public final class CraftPlanner {
                 break;
             }
         }
-        if (produceTarget && errors.isEmpty()) {
-            if (this.steps.size() >= AutoCraftConfig.MAX_STEPS.get()) {
+        if (produceTarget && errors.isEmpty() && !manualProcessing) {
+            if (this.steps.size() >= this.maxSteps) {
                 errors.add(Component.translatable("anvilautotree.error.too_complex"));
             } else {
                 appendStep(new CraftStep(root, output, quantity, stonecutter, target.id(), null, guard, true, refills, retained));
@@ -250,12 +412,12 @@ public final class CraftPlanner {
             output.copyWithCount(1),
             (long) output.getCount() * quantity,
             this.initialCount(StackKey.of(output)),
-            produceTarget ? quantity : 0,
+            produceTarget && !manualProcessing ? quantity : 0,
             !errors.isEmpty(),
             rootChildren,
             Optional.of(target.id())
         );
-        return new CraftPlan(this.steps, preview, errors, true, tree, gridInputs);
+        return new CraftPlan(this.steps, preview, errors, true, tree, manualProcessing ? List.of() : gridInputs);
     }
 
     private static List<ItemStack> gridInputs(Recipe<?> recipe, List<IngredientChoice> choices, boolean stonecutter) {
@@ -297,7 +459,7 @@ public final class CraftPlanner {
         if (!(recipe instanceof CraftingRecipe crafting && input instanceof CraftingInput grid)) return recipe.assemble(input, level.registryAccess());
         var remainders = crafting.getRemainingItems(grid);
         for (int i = 0; i < input.size(); i++) {
-            var expected = input.getItem(i).getCraftingRemainingItem();
+            var expected = FluidFill.remainder(input.getItem(i));
             if (!ItemStack.matches(expected, remainders.get(i))) return ItemStack.EMPTY;
             if (!expected.isEmpty() && !isFluidContainerRemainder(expected)) return ItemStack.EMPTY;
         }
@@ -321,9 +483,76 @@ public final class CraftPlanner {
         return totals;
     }
 
+    // Only the current ingredient slot determines interchangeability. A color
+    // required by a different branch or pinned by the player remains exact.
+    private Set<StackKey> alternatives(StackKey parent, ResourceLocation recipe, StackKey selected) {
+        for (var route : costRoutes(parent)) {
+            if (!route.id().equals(recipe)) continue;
+            Set<StackKey> accepted = null;
+            for (int i = 0; i < route.slots().size(); i++) {
+                var slot = route.slots().get(i);
+                if (slot.stream().noneMatch(s -> ItemStack.isSameItemSameComponents(s, selected.proto()))) continue;
+                if (slot.size() < 2 || route.manual() && preferences.containsKey(RecipePreference.ingredient(recipe, i)))
+                    return Set.of();
+                Set<StackKey> group = substitutes(slot);
+                if (accepted == null) accepted = group;
+                else if (!accepted.equals(group)) return Set.of();
+            }
+            return accepted == null ? Set.of() : accepted;
+        }
+        return Set.of();
+    }
+
+    private static Set<StackKey> substitutes(List<ItemStack> options) {
+        if (options.size() < 2) return Set.of();
+        var group = new java.util.HashSet<StackKey>();
+        int count = options.getFirst().getCount();
+        for (var input : options) {
+            if (input.getCount() != count) return Set.of();
+            group.add(StackKey.of(input));
+        }
+        return group;
+    }
+
+    // A recipe that would consume an already accepted input, at no gain in
+    // quantity, cannot improve the order. For example, crushing accepts wool
+    // directly, so obtaining its white icon by dyeing other wool is redundant.
+    private Set<ResourceLocation> redundantConversions(StackKey key, Set<StackKey> accepted) {
+        if (accepted.size() < 2 || preferences.containsKey(RecipePreference.recipe(key.proto()))) return Set.of();
+        var skip = new java.util.HashSet<ResourceLocation>();
+        for (var route : costRoutes(key)) {
+            for (var slot : route.slots()) {
+                if (slot.isEmpty() || slot.stream().anyMatch(s -> s.getCount() < route.output())) continue;
+                if (slot.stream().map(StackKey::of).allMatch(k -> accepted.contains(k) || path.contains(k))) {
+                    skip.add(route.id());
+                    break;
+                }
+            }
+        }
+        return skip;
+    }
+
+    // An unresolved path can also return to the same ingredient group through
+    // an intermediate product (wool -> string -> another wool). Only fold the
+    // failed path, after all supplied routes have had a chance to run.
+    private boolean revisitsMissingAlternative(CraftTreeNode node, Set<StackKey> accepted) {
+        for (var child : node.children()) {
+            if (!child.missing()) continue;
+            if (accepted.contains(StackKey.of(child.stack())) || revisitsMissingAlternative(child, accepted))
+                return true;
+        }
+        return false;
+    }
+
     private CraftTreeNode ensure(StackKey key, long required) {
+        return ensure(key, required, Set.of());
+    }
+
+    private CraftTreeNode ensure(StackKey key, long required, Set<StackKey> accepted) {
         long available = this.available(key);
         long fromStock = Math.min(required, available);
+        if (fromStock < required && RecipePreference.cancelled(preferences, key.proto()))
+            throw MissingRecipeException.leaf(key, false, required, available);
         this.reserved.merge(key, fromStock, Long::sum);
         if (fromStock == required) {
             return CraftTreeNode.leaf(key.proto(), required, available);
@@ -331,25 +560,41 @@ public final class CraftPlanner {
 
         // Keep the stock counted towards this ingredient reserved while its recipes are explored.
         // Otherwise a child can consume that same stock and return it through a conversion cycle.
-        long missing = required - fromStock;
+        long gap = required - fromStock;
+        long awaiting = Math.min(gap, pending.getOrDefault(key, 0L));
+        if (awaiting > 0) {
+            pending.merge(key, -awaiting, Long::sum);
+            if (awaiting == gap) {
+                var source = pendingSources.get(key);
+                throw new ManualProcessingException(new CraftTreeNode(key.proto(), required, available,
+                    1, false, List.of(), source == null ? Optional.empty() : source.recipeId()));
+            }
+        }
+        long missing = gap - awaiting;
         try {
-            CraftTreeNode node = this.craft(key, required, missing, available);
+            CraftTreeNode node = this.craft(key, required, missing, available, accepted);
             this.reserved.merge(key, missing, Long::sum);
+            if (awaiting > 0) throw new ManualProcessingException(node);
             return node;
         } catch (MissingRecipeException | TooComplexException exception) {
             this.reserved.merge(key, -fromStock, Long::sum);
+            if (awaiting > 0) pending.merge(key, awaiting, Long::sum);
+            if (exception instanceof MissingRecipeException failed && accepted.size() > 1
+                && !preferences.containsKey(RecipePreference.recipe(key.proto()))
+                && revisitsMissingAlternative(failed.node, accepted))
+                throw MissingRecipeException.leaf(key, false, required, available);
             throw exception;
         }
     }
 
-    private CraftTreeNode craft(StackKey key, long required, long missing, long stored) {
+    private CraftTreeNode craft(StackKey key, long required, long missing, long stored, Set<StackKey> accepted) {
         if (this.path.contains(key)) {
             throw MissingRecipeException.leaf(key, true, required, stored);
         }
-        if (this.path.size() >= AutoCraftConfig.MAX_DEPTH.get()) {
+        if (this.path.size() >= this.maxDepth) {
             throw new TooComplexException();
         }
-        if (this.steps.size() >= AutoCraftConfig.MAX_STEPS.get()) {
+        if (this.steps.size() >= this.maxSteps) {
             throw new TooComplexException();
         }
         this.path.addLast(key);
@@ -363,18 +608,24 @@ public final class CraftPlanner {
                     var container = StackKey.of(fill.container());
                     reserveFluid(fill, missing);
                     var child = ensure(container, missing);
-                    if (steps.size() >= AutoCraftConfig.MAX_STEPS.get()) throw new TooComplexException();
+                    if (steps.size() >= maxSteps) throw new TooComplexException();
                     produced.merge(key, missing, Long::sum);
                     steps.add(new CraftStep(List.of(new IngredientChoice(container, 1)), key.proto(), (int) missing,
                         false, ResourceLocation.fromNamespaceAndPath("anvilautotree", "fluid_filling"), fill));
                     return new CraftTreeNode(key.proto(), required, stored, (int) missing, false, List.of(child), Optional.empty());
+                } catch (ManualProcessingException manual) {
+                    // Keep the container's work package, but do not fill a container
+                    // that the player has yet to manufacture.
+                    fluidUsed.merge(fill, -missing * fill.fluid().getAmount(), Long::sum);
+                    throw new ManualProcessingException(new CraftTreeNode(key.proto(), required, stored,
+                        (int) missing, false, List.of(manual.node()), Optional.empty()));
                 } catch (MissingRecipeException exception) {
                     restore(before);
                     fillFailure = exception;
                 }
             }
             try {
-                return routes(key, required, missing, stored, null);
+                return routes(key, required, missing, stored, null, redundantConversions(key, accepted));
             } catch (MissingRecipeException failure) {
                 if (fillFailure != null && failure.node.children().isEmpty()) throw fillFailure;
                 throw failure;
@@ -399,11 +650,13 @@ public final class CraftPlanner {
 
     // Only use a loop when the validated crafting grid gives back the exact empty
     // container. Stored full containers go first. Their empties join the next round.
-    private CraftTreeNode ensureInput(StackKey key, int perCraft, long runs, List<CraftStep.Refill> refills) {
+    private CraftTreeNode ensureInput(StackKey key, int perCraft, long runs, List<CraftStep.Refill> refills,
+                                      Set<StackKey> accepted) {
         long total = perCraft * runs;
-        if (refills == null || runs < 2 || fills.isEmpty()) return ensure(key, total);
+        if (refills == null || runs < 2 || fills.isEmpty() || RecipePreference.cancelled(preferences, key.proto()))
+            return ensure(key, total, accepted);
         long stock = available(key);
-        if (stock >= total) return ensure(key, total);
+        if (stock >= total) return ensure(key, total, accepted);
         for (var fill : fills) {
             if (!ItemStack.isSameItemSameComponents(key.proto(), fill.result())
                 || !ItemStack.matches(FluidFill.remainder(key.proto()), fill.container())
@@ -424,7 +677,7 @@ public final class CraftPlanner {
                 break; // Other recipes may produce a filled container directly.
             }
         }
-        return ensure(key, total);
+        return ensure(key, total, accepted);
     }
 
     // Credit the reusable containers only after all inputs for this step are reserved.
@@ -514,11 +767,12 @@ public final class CraftPlanner {
             inputs.stream().filter(i -> !i.key().equals(key)).toList(), retained);
     }
 
-    private List<Candidate> findCandidates(StackKey key, long missing, boolean target) {
+    private List<Candidate> findCandidates(StackKey key, long missing, boolean target, Set<ResourceLocation> skip) {
         List<Candidate> found = new ArrayList<>();
         for (OutputRecipe recipe : outputs(key.proto().getItem())) {
             if (!ItemStack.isSameItemSameComponents(recipe.output(), key.proto())) continue;
             var holder = recipe.holder();
+            if (skip.contains(holder.id())) continue;
             if (SmithingWork.supports(holder.value())) {
                 if (target || storage.fluidStorageId() == null) continue;
                 var operation = smithing.prepare(holder.value(), false);
@@ -551,40 +805,102 @@ public final class CraftPlanner {
         return Math.ceilDiv(amount, route.output().getCount());
     }
 
-    private CraftTreeNode routes(StackKey key, long required, long missing, long stored, ResourceLocation original) {
+    private record SearchRoute(Candidate craft, ProcessingIntegration.Choice process) {
+        ItemStack output() { return craft == null ? process.output() : craft.output(); }
+        ResourceLocation id() { return craft == null ? process.id() : craft.holder().id(); }
+    }
+
+    private CraftTreeNode routes(StackKey key, long required, long missing, long stored, ResourceLocation original,
+                                 Set<ResourceLocation> skip) {
         boolean target = original != null;
-        var candidates = findCandidates(key, missing, target);
+        routeCosts.prepare(List.of(key));
+        var candidates = findCandidates(key, missing, target, skip);
         var preferred = preferences.get(RecipePreference.recipe(key.proto()));
+        if (preferred != null) candidates.removeIf(candidate -> !candidate.holder().id().equals(preferred));
+        boolean useProcesses = allowManualPackaging;
+        var processing = useProcesses ? processingChoices(key) : List.<ProcessingIntegration.Choice>of();
+        if (!skip.isEmpty()) processing = processing.stream().filter(p -> !skip.contains(p.id())).toList();
+        var stockedCraftRuns = new java.util.IdentityHashMap<Candidate, Long>();
+        for (var candidate : candidates) stockedCraftRuns.put(candidate, stockRuns(candidate));
+        var stockedProcesses = new HashMap<ResourceLocation, Boolean>();
+        for (var option : processing) {
+            stockedProcesses.put(option.id(), preferred != null
+                || hasProcessInputs(option, Math.ceilDiv(missing, option.output().getCount())));
+        }
         candidates.sort(Comparator
             .comparing((Candidate c) -> !c.holder().id().equals(preferred))
-            .thenComparing(c -> stockRuns(c) < runs(c, missing))
+            .thenComparing(c -> stockedCraftRuns.get(c) < runs(c, missing))
             .thenComparingLong(c -> runs(c, missing) * c.output().getCount() - missing)
             .thenComparing(c -> !c.holder().id().equals(original))
-            .thenComparingLong(c -> -Math.min(missing, stockRuns(c) * c.output().getCount()))
+            .thenComparingLong(c -> -Math.min(missing, stockedCraftRuns.get(c) * c.output().getCount()))
             .thenComparingInt(c -> c.ingredients().size())
             .thenComparing(c -> c.holder().id()));
 
         MissingRecipeException failure = null;
         boolean complex = false;
         boolean triedExact = false;
-        // Try on-hand materials first, including combinations. Only then expand dependencies.
-        for (int pass = 0; pass < 2; pass++) {
+        // Fully supplied crafting and mixed recipes retain priority. Once expansion is
+        // needed, compare crafting and processing in one queue instead of accepting
+        // the first depth-first process, which could walk through every dye variant.
+        for (int pass = 0; pass < 3; pass++) {
+            var ordered = new ArrayList<SearchRoute>();
             for (var candidate : candidates) {
-                boolean manual = candidate.holder().id().equals(preferred);
-                long amount = runs(candidate, missing);
-                if ((manual || stockRuns(candidate) >= amount) != (pass == 0)) continue;
-                if (pass == 0 && !manual && !triedExact && amount * candidate.output().getCount() > missing
-                    && candidates.size() > 1 && missing > 1 && trialDepth == 0) {
+                boolean ready = candidate.holder().id().equals(preferred)
+                    || stockedCraftRuns.get(candidate) >= runs(candidate, missing);
+                if (pass == 0 && ready || pass == 2 && !ready) ordered.add(new SearchRoute(candidate, null));
+            }
+            for (var option : processing) {
+                boolean ready = stockedProcesses.get(option.id());
+                if (pass == 1 && ready || pass == 2 && !ready) ordered.add(new SearchRoute(null, option));
+            }
+            if (pass == 2 && !ordered.isEmpty()) {
+                var roots = new ArrayList<StackKey>();
+                for (var route : ordered) {
+                    if (route.craft() != null) route.craft().ingredients().forEach(i -> roots.add(i.key()));
+                    else route.process().slots().forEach(slot -> slot.forEach(i -> roots.add(StackKey.of(i))));
+                }
+                var costs = routeCosts.prepare(roots);
+                var scores = new HashMap<ResourceLocation, RouteCost>();
+                for (var route : ordered) {
+                    long amount = Math.ceilDiv(missing, route.output().getCount());
+                    scores.put(route.id(), route.craft() != null
+                        ? costs.ingredients(aggregate(route.craft().ingredients()), amount).step()
+                        : costs.slots(route.process().slots(), route.id(), amount).step());
+                }
+                ordered.sort(Comparator.comparing((SearchRoute r) -> scores.get(r.id()))
+                    .thenComparingLong(r -> Math.ceilDiv(missing, r.output().getCount()) * r.output().getCount() - missing)
+                    .thenComparing(r -> r.craft() == null)
+                    .thenComparing(r -> !r.id().equals(original))
+                    .thenComparing(r -> !r.id().getNamespace().equals("minecraft"))
+                    .thenComparing(SearchRoute::id));
+            }
+            for (var route : ordered) {
+                long amount = Math.ceilDiv(missing, route.output().getCount());
+                if (pass == 0 && !route.id().equals(preferred) && !triedExact
+                    && amount * route.output().getCount() > missing && candidates.size() > 1
+                    && missing > 1 && trialDepth == 0) {
                     triedExact = true;
                     var exact = exactStock(key, candidates, required, missing, stored, target);
                     if (exact != null) return exact;
                 }
                 var before = snapshot();
                 try {
-                    return runRoute(key, candidate, amount, required, stored, target);
+                    if (route.craft() != null) return runRoute(key, route.craft(), amount, required, stored, target);
+                    throw new ManualProcessingException(buildProcessingPackage(route.process(), key, required, missing, stored));
+                } catch (ManualProcessingException manualInput) {
+                    long extra = amount * route.output().getCount() - missing;
+                    if (!target && extra > 0) recordPending(key, extra, manualInput.node());
+                    throw manualInput;
                 } catch (MissingRecipeException ex) {
                     restore(before);
-                    if (failure == null) failure = ex.under(key, required, stored, candidate.holder().id());
+                    if (failure == null || failure.cycle && !ex.cycle || preferred != null) failure = ex;
+                    // A complete, optimistic dependency graph proves that none of
+                    // these routes is supplied. Keep the shortest failure tree with
+                    // all its material branches instead of enumerating every
+                    // conversion of every missing material.
+                    if (pass == 2 && routeCosts.complete
+                        && ordered.stream().allMatch(r -> routeCosts.lowerBound(r).missing() > 0))
+                        throw failure;
                 } catch (TooComplexException ex) {
                     restore(before);
                     complex = true;
@@ -595,14 +911,502 @@ public final class CraftPlanner {
                 var exact = exactStock(key, candidates, required, missing, stored, target);
                 if (exact != null) return exact;
             }
-            if (missing > 1 && !candidates.isEmpty() && trialDepth < 2 && splitTrials < MAX_SPLIT_TRIALS) {
-                var split = splitRoutes(key, candidates, required, missing, stored, target, pass == 1);
+            if (pass != 1 && missing > 1 && !candidates.isEmpty() && trialDepth < 2 && splitTrials < MAX_SPLIT_TRIALS) {
+                var split = splitRoutes(key, candidates, required, missing, stored, target, pass == 2, skip);
                 if (split != null) return split;
             }
         }
         if (failure != null) throw failure;
         if (complex) throw new TooComplexException();
         throw MissingRecipeException.leaf(key, false, required, stored);
+    }
+
+    private List<ProcessingIntegration.Choice> processingChoices(StackKey key) {
+        return processes.computeIfAbsent(key, output -> {
+            var preferred = preferences.get(RecipePreference.recipe(output.proto()));
+            return ProcessingIntegration.alternatives(level, output.proto()).stream()
+                .filter(c -> !c.output().isEmpty() && ItemStack.isSameItemSameComponents(c.output(), output.proto()))
+                .filter(c -> preferred == null || preferred.equals(c.id()))
+                .sorted(Comparator.comparingInt((ProcessingIntegration.Choice c) -> c.slots().size())
+                    .thenComparing(c -> {
+                        var holder = level.getRecipeManager().byKey(c.id()).orElse(null);
+                        return holder == null || !(holder.value() instanceof dev.dubhe.anvilcraft.recipe.anvil.wrap.SuperHeatingRecipe);
+                    }).thenComparing(ProcessingIntegration.Choice::id))
+                .toList();
+        });
+    }
+
+    // Rank dependencies without reserving stock or executing speculative plans. A
+    // bounded relaxation lets a supplied short route propagate through tag choices.
+    // Cycles have no initial cost and cannot make themselves appear craftable.
+    private record RouteCost(int missing, int steps) implements Comparable<RouteCost> {
+        private static final int LIMIT = 1_000_000;
+        private static final RouteCost ZERO = new RouteCost(0, 0);
+        private static final RouteCost UNKNOWN = new RouteCost(LIMIT, LIMIT);
+        private static final RouteCost LEAF = new RouteCost(1, 0);
+
+        RouteCost plus(RouteCost other) {
+            return new RouteCost(Math.min(LIMIT, missing + other.missing), Math.min(LIMIT, steps + other.steps));
+        }
+        RouteCost step() { return plus(new RouteCost(0, 1)); }
+        @Override public int compareTo(RouteCost other) {
+            int byStock = Integer.compare(missing, other.missing);
+            return byStock != 0 ? byStock : Integer.compare(steps, other.steps);
+        }
+    }
+
+    private record CostRoute(ResourceLocation id, int output, List<List<ItemStack>> slots, boolean manual) {}
+
+    private List<CostRoute> costRoutes(StackKey key) {
+        return costRoutes.computeIfAbsent(key, output -> {
+            var found = new ArrayList<CostRoute>();
+            var preferred = preferences.get(RecipePreference.recipe(output.proto()));
+            if (RecipePreference.CANCELLED.equals(preferred)) return List.of();
+            for (var entry : outputs(output.proto().getItem())) {
+                var holder = entry.holder();
+                if (!ItemStack.isSameItemSameComponents(entry.output(), output.proto())
+                    || preferred != null && !preferred.equals(holder.id())) continue;
+                if (SmithingWork.supports(holder.value())) {
+                    if (storage.fluidStorageId() == null) continue;
+                    var operation = smithing.prepare(holder.value(), false);
+                    if (operation == null) continue;
+                    var guard = operation.guard();
+                    if (guard != null && !guard.builtIn() && !guard.template().isEmpty()
+                        && initialCount(StackKey.of(guard.template())) < 1) continue;
+                    found.add(new CostRoute(holder.id(), operation.output().getCount(),
+                        operation.inputs().stream().map(i -> List.of(i.key().proto().copyWithCount(i.perCraft()))).toList(), false));
+                    continue;
+                }
+                if (!RecipePreference.supportsDirectCraft(holder.value())) continue;
+                var slots = new ArrayList<List<ItemStack>>();
+                var ingredients = RecipeData.ingredients(holder.value());
+                boolean valid = true;
+                int retained = 0;
+                for (int slot = 0; slot < ingredients.size(); slot++) {
+                    if (ingredients.get(slot).isEmpty()) continue;
+                    var item = RecipePreference.preferred(preferences, holder.id(),
+                        RecipePreference.group(holder.value(), slot));
+                    var choices = RecipeData.options(ingredients.get(slot).get(), level).stream()
+                        .filter(i -> item == null || RecipePreference.item(i).equals(item))
+                        .filter(i -> {
+                            var remainder = FluidFill.remainder(i);
+                            return remainder.isEmpty() || isFluidContainerRemainder(remainder);
+                        })
+                        .toList();
+                    if (choices.isEmpty()) { valid = false; break; }
+                    if (choices.size() == 1 && StackKey.of(choices.getFirst()).equals(output)) retained++;
+                    else slots.add(choices);
+                }
+                // A duplicating recipe needs a real retained seed. Other self-inputs
+                // remain unavailable, matching netProduction and target protection.
+                if (!valid || slots.isEmpty() || retained >= entry.output().getCount()
+                    || retained > initialCount(output)) continue;
+                found.add(new CostRoute(holder.id(), entry.output().getCount() - retained, slots, false));
+            }
+            if (allowManualPackaging) for (var process : processingChoices(output))
+                if (process.output().getCount() > 0 && !process.slots().isEmpty())
+                    found.add(new CostRoute(process.id(), process.output().getCount(), process.slots(), true));
+            for (var fill : fills) if (ItemStack.isSameItemSameComponents(fill.result(), output.proto())
+                && fill.available() >= fill.fluid().getAmount())
+                found.add(new CostRoute(ResourceLocation.fromNamespaceAndPath("anvilautotree", "fluid_filling"), 1,
+                    List.of(List.of(fill.container().copyWithCount(1))), false));
+            return List.copyOf(found);
+        });
+    }
+
+    /**
+     * One optimistic dependency table per order. Recipe definitions are visited
+     * once, then a reverse work queue propagates improvements to their consumers.
+     * Inventory reservations and quantities are always checked by ensure().
+     */
+    private final class RouteCosts {
+        private static final int MAX_NODES = 4096;
+        private static final int MAX_OPTIONS = 131072;
+        private final Map<StackKey, List<CostRoute>> graph = new java.util.LinkedHashMap<>();
+        private final Map<StackKey, RouteCost> costs = new HashMap<>();
+        private boolean complete = true;
+        private final java.util.Set<StackKey> generatedSeeds = new java.util.HashSet<>();
+
+        RouteCosts prepare(List<StackKey> roots) {
+            var queue = new ArrayDeque<StackKey>();
+            var seen = new java.util.HashSet<StackKey>();
+            for (var root : roots) if (!graph.containsKey(root) && seen.add(root)) queue.addLast(root);
+            boolean changed = !queue.isEmpty();
+            // Returned containers can create a source absent from initial stock.
+            // Seeds are monotonic within this order, including after a dry-run
+            // rollback. Extra seeds only weaken pruning. ensure() still validates
+            // every real reservation, so they can never authorise free output.
+            for (var source : List.of(produced, pending)) for (var entry : source.entrySet())
+                if (entry.getValue() > 0 && costs.getOrDefault(entry.getKey(), RouteCost.UNKNOWN).missing() > 0
+                    && generatedSeeds.add(entry.getKey())) changed = true;
+            int budget = MAX_OPTIONS;
+            while (!queue.isEmpty() && graph.size() < MAX_NODES && budget > 0) {
+                var key = queue.removeFirst();
+                var definitions = costRoutes(key);
+                graph.put(key, definitions);
+                for (var route : definitions) for (var slot : route.slots()) for (var input : slot) {
+                    if (--budget < 0) break;
+                    var dependency = StackKey.of(input);
+                    if (graph.containsKey(dependency)) continue;
+                    if (seen.size() < MAX_NODES && seen.add(dependency)) queue.addLast(dependency);
+                    else if (!seen.contains(dependency)) complete = false;
+                }
+            }
+            if (!queue.isEmpty() || budget <= 0) complete = false;
+            if (changed) relax();
+            return this;
+        }
+
+        private void relax() {
+            costs.clear();
+            var parents = new HashMap<StackKey, java.util.Set<StackKey>>();
+            for (var entry : graph.entrySet()) {
+                var key = entry.getKey();
+                // Initial stock is an optimistic seed, independent of temporary
+                // reservations. It can never prove a feasible route impossible.
+                if (initialCount(key) > 0 || generatedSeeds.contains(key)) costs.put(key, RouteCost.ZERO);
+                else if (entry.getValue().isEmpty()) costs.put(key, RouteCost.LEAF);
+                for (var route : entry.getValue()) for (var slot : route.slots()) for (var input : slot)
+                    parents.computeIfAbsent(StackKey.of(input), ignored -> new java.util.HashSet<>()).add(key);
+            }
+            var queue = new ArrayDeque<>(graph.keySet());
+            var queued = new java.util.HashSet<>(graph.keySet());
+            int budget = MAX_OPTIONS;
+            while (!queue.isEmpty() && --budget > 0) {
+                var key = queue.removeFirst();
+                queued.remove(key);
+                var old = costs.getOrDefault(key, RouteCost.UNKNOWN);
+                var best = old;
+                for (var route : graph.get(key)) {
+                    var score = boundSlots(route.slots(), route.manual() ? route.id() : null).step();
+                    if (score.compareTo(best) < 0) best = score;
+                }
+                if (best.compareTo(old) >= 0) continue;
+                costs.put(key, best);
+                for (var parent : parents.getOrDefault(key, java.util.Set.of()))
+                    if (queued.add(parent)) queue.addLast(parent);
+            }
+            if (!queue.isEmpty()) complete = false;
+        }
+
+        private RouteCost boundSlots(List<List<ItemStack>> slots, ResourceLocation recipe) {
+            var total = RouteCost.ZERO;
+            for (int slot = 0; slot < slots.size(); slot++) {
+                var selected = recipe == null ? null : preferences.get(RecipePreference.ingredient(recipe, slot));
+                var best = RouteCost.UNKNOWN;
+                for (var input : slots.get(slot)) {
+                    if (selected != null && !selected.equals(RecipePreference.item(input))) continue;
+                    var cost = costs.getOrDefault(StackKey.of(input), RouteCost.UNKNOWN);
+                    if (cost.compareTo(best) < 0) best = cost;
+                }
+                total = total.plus(best);
+            }
+            return total;
+        }
+
+        RouteCost lowerBound(SearchRoute route) {
+            if (route.craft() == null) return boundSlots(route.process().slots(), route.id());
+            var total = RouteCost.ZERO;
+            for (var input : route.craft().ingredients())
+                total = total.plus(costs.getOrDefault(input.key(), RouteCost.UNKNOWN));
+            return total;
+        }
+
+        RouteCost input(StackKey key, long amount) {
+            if (path.contains(key)) return RouteCost.UNKNOWN;
+            if (available(key) + pending.getOrDefault(key, 0L) >= amount) return RouteCost.ZERO;
+            // Re-evaluate the immediate quantity using live reservations. Deeper
+            // dependencies use the shared lower bound, never recursive dry runs.
+            var definitions = graph.get(key);
+            if (definitions == null || definitions.isEmpty()) return costs.getOrDefault(key, RouteCost.LEAF);
+            var best = RouteCost.UNKNOWN;
+            long gap = amount - Math.max(0, available(key) + pending.getOrDefault(key, 0L));
+            for (var route : definitions) {
+                var score = slotCosts(route.slots(), route.manual() ? route.id() : null,
+                    Math.ceilDiv(gap, route.output())).step();
+                if (score.compareTo(best) < 0) best = score;
+            }
+            return best;
+        }
+
+        RouteCost ingredients(Map<StackKey, Integer> ingredients, long runs) {
+            var total = RouteCost.ZERO;
+            for (var entry : ingredients.entrySet()) total = total.plus(input(entry.getKey(), entry.getValue() * runs));
+            return total;
+        }
+
+        RouteCost slots(List<List<ItemStack>> slots, ResourceLocation recipe, long runs) {
+            var total = RouteCost.ZERO;
+            for (int slot = 0; slot < slots.size(); slot++) {
+                var preferred = preferences.get(RecipePreference.ingredient(recipe, slot));
+                var best = RouteCost.UNKNOWN;
+                for (var stack : slots.get(slot)) {
+                    if (preferred != null && !preferred.equals(RecipePreference.item(stack))) continue;
+                    var cost = input(StackKey.of(stack), stack.getCount() * runs);
+                    if (cost.compareTo(best) < 0) best = cost;
+                }
+                total = total.plus(best);
+            }
+            return total;
+        }
+
+        private RouteCost slotCosts(List<List<ItemStack>> slots, ResourceLocation recipe, long runs) {
+            var total = RouteCost.ZERO;
+            for (int slot = 0; slot < slots.size(); slot++) {
+                var selected = recipe == null ? null : preferences.get(RecipePreference.ingredient(recipe, slot));
+                var best = RouteCost.UNKNOWN;
+                for (var input : slots.get(slot)) {
+                    if (selected != null && !selected.equals(RecipePreference.item(input))) continue;
+                    var key = StackKey.of(input);
+                    if (path.contains(key)) continue;
+                    var cost = available(key) + pending.getOrDefault(key, 0L) >= runs * input.getCount()
+                        ? RouteCost.ZERO : costs.getOrDefault(key, RouteCost.UNKNOWN);
+                    if (cost.compareTo(best) < 0) best = cost;
+                }
+                total = total.plus(best);
+            }
+            return total;
+        }
+    }
+
+    private void recordPending(StackKey key, long extra, CraftTreeNode source) {
+        pending.merge(key, extra, Long::sum);
+        pendingSources.put(key, source);
+    }
+
+    private boolean hasProcessInputs(ProcessingIntegration.Choice option, long runs) {
+        return stockedProcessInputs(option, runs, 0, new HashMap<>(), new int[]{2048}, null)
+            || !mixedStock(option, runs).isEmpty();
+    }
+
+    // A one-slot process can use a different accepted stack on each run.
+    // Keep each lot integral and leave pinned or coupled slots to normal assignment.
+    private Map<StackKey, Long> mixedStock(ProcessingIntegration.Choice option, long runs) {
+        if (runs < 2 || option.slots().size() != 1 || option.slots().getFirst().size() < 2
+            || preferences.containsKey(RecipePreference.ingredient(option.id(), 0))) return Map.of();
+        var inputs = option.slots().getFirst();
+        int units = inputs.getFirst().getCount();
+        if (units < 1 || inputs.stream().anyMatch(s -> s.getCount() != units)) return Map.of();
+        var lots = new java.util.LinkedHashMap<StackKey, Long>();
+        long left = runs;
+        for (var input : inputs) {
+            var key = StackKey.of(input);
+            if (path.contains(key) || lots.containsKey(key)) continue;
+            long possible = available(key) / units;
+            if (possible >= runs) return Map.of(); // A single stack type already covers the order.
+            if (possible <= 0 || left == 0) continue;
+            long take = Math.min(left, possible);
+            lots.put(key, take);
+            left -= take;
+        }
+        return left == 0 ? lots : Map.of();
+    }
+
+    private boolean stockedProcessInputs(ProcessingIntegration.Choice option, long runs, int slot,
+                                         Map<StackKey, Long> used, int[] budget, List<ItemStack> selected) {
+        if (--budget[0] < 0) return false;
+        if (slot == option.slots().size()) return true;
+        var preferred = preferences.get(RecipePreference.ingredient(option.id(), slot));
+        for (var input : option.slots().get(slot)) {
+            if (budget[0] <= 0) return false;
+            if (preferred != null && !preferred.equals(RecipePreference.item(input))) continue;
+            var key = StackKey.of(input);
+            long previous = used.getOrDefault(key, 0L);
+            long required = previous + runs * input.getCount();
+            if (path.contains(key) || required > available(key) + pending.getOrDefault(key, 0L)) continue;
+            used.put(key, required);
+            if (selected != null) selected.add(input.copy());
+            if (stockedProcessInputs(option, runs, slot + 1, used, budget, selected)) return true;
+            if (selected != null) selected.removeLast();
+            if (previous == 0) used.remove(key);
+            else used.put(key, previous);
+        }
+        return false;
+    }
+
+    private CraftTreeNode buildProcessingPackage(ProcessingIntegration.Choice option, StackKey key, long required,
+                                                  long missing, long stored) {
+        if (option.output().isEmpty()) throw new TooComplexException();
+        long runs = Math.ceilDiv(missing, option.output().getCount());
+        if (runs < 1 || runs > MAX_CRAFTS_PER_STEP || option.slots().isEmpty() || option.slots().size() > 27
+            || option.slots().stream().anyMatch(List::isEmpty)
+            || option.slots().stream().flatMap(List::stream).anyMatch(input ->
+                input.isEmpty() || !input.canFitInsideContainerItems())) throw new TooComplexException();
+        var lots = mixedStock(option, runs);
+        if (!lots.isEmpty()) {
+            var children = new ArrayList<CraftTreeNode>();
+            int units = option.slots().getFirst().getFirst().getCount();
+            for (var lot : lots.entrySet()) {
+                children.add(ensure(lot.getKey(), units * lot.getValue()));
+                packProcess(option, key, Map.of(lot.getKey(), units), lot.getValue());
+            }
+            return new CraftTreeNode(key.proto(), required, stored, Math.toIntExact(runs), false,
+                children, Optional.of(option.id()));
+        }
+        var selected = chooseProcessInputs(option, runs);
+        if (selected.size() != option.slots().size()) throw MissingRecipeException.leaf(key, true, required, stored);
+        var totals = new java.util.LinkedHashMap<StackKey, Integer>();
+        for (var input : selected) {
+            var inputKey = StackKey.of(input);
+            totals.merge(inputKey, input.getCount(), Math::addExact);
+        }
+        var children = new ArrayList<CraftTreeNode>();
+        if (!planInputs(key, required, stored, option.id(), totals, runs, children, null))
+            packProcess(option, key, totals, runs);
+        return new CraftTreeNode(key.proto(), required, stored, Math.toIntExact(runs), false,
+            children, Optional.of(option.id()));
+    }
+
+    private void packProcess(ProcessingIntegration.Choice option, StackKey key,
+                             Map<StackKey, Integer> totals, long runs) {
+        long low = 0, high = runs;
+        while (low < high) {
+            long candidate = (low + high + 1) / 2;
+            long slots = 0;
+            for (var entry : totals.entrySet()) slots += Math.ceilDiv(entry.getValue() * candidate,
+                Math.max(1, entry.getKey().proto().getMaxStackSize()));
+            if (slots <= dev.lanhuo.anvilautotree.item.ProcessBoxItem.MAX_SLOTS) low = candidate;
+            else high = candidate - 1;
+        }
+        if (low == 0 || Math.ceilDiv(runs, low) > maxSteps - steps.size())
+            throw new TooComplexException();
+        for (long remaining = runs; remaining > 0;) {
+            long batch = Math.min(remaining, low);
+            var packedContents = new ArrayList<ItemStack>();
+            var inputs = new ArrayList<IngredientChoice>();
+            for (var entry : totals.entrySet()) {
+                ItemStack input = entry.getKey().proto();
+                long total = entry.getValue() * batch;
+                inputs.add(new IngredientChoice(entry.getKey(), Math.toIntExact(total)));
+                while (total > 0) {
+                    int chunk = (int) Math.min(total, Math.max(1, input.getMaxStackSize()));
+                    packedContents.add(input.copyWithCount(chunk));
+                    total -= chunk;
+                }
+            }
+            var box = ProcessingPackages.create(level, option.id(), key.proto(),
+                batch * option.output().getCount(), packedContents, inputs);
+            // Group matching types at delivery, after the complete recipe dependencies are planned.
+            steps.add(new CraftStep(inputs, box, 1, false, option.id(), null, null, true));
+            remaining -= batch;
+        }
+    }
+
+    private List<ItemStack> chooseProcessInputs(ProcessingIntegration.Choice option, long runs) {
+        if (option.slots().stream().allMatch(slot -> slot.size() == 1)) {
+            for (int slot = 0; slot < option.slots().size(); slot++) {
+                var stack = option.slots().get(slot).getFirst();
+                var preferred = preferences.get(RecipePreference.ingredient(option.id(), slot));
+                if (path.contains(StackKey.of(stack)) || preferred != null && !preferred.equals(RecipePreference.item(stack)))
+                    return List.of();
+            }
+            return option.slots().stream().map(slot -> slot.getFirst().copy()).toList();
+        }
+        var selected = new ArrayList<ItemStack>();
+        // Equal-count tag alternatives have the same optimal stock score. A fully
+        // supplied assignment needs no dependency graph or speculative planning.
+        boolean equalCounts = option.slots().stream().allMatch(slot ->
+            !slot.isEmpty() && slot.stream().allMatch(input -> input.getCount() == slot.getFirst().getCount()));
+        if (equalCounts && stockedProcessInputs(option, runs, 0, new HashMap<>(), new int[]{8192}, selected)) {
+            return selected;
+        }
+        var costs = routeCosts.prepare(option.slots().stream().flatMap(List::stream).map(StackKey::of).toList());
+        var choices = new ArrayList<List<ItemStack>>();
+        var fallback = new ArrayList<ItemStack>();
+        var allocated = new HashMap<StackKey, Long>();
+        for (int slot = 0; slot < option.slots().size(); slot++) {
+            var preference = preferences.get(RecipePreference.ingredient(option.id(), slot));
+            var inputs = new ArrayList<>(option.slots().get(slot));
+            inputs.removeIf(input -> path.contains(StackKey.of(input))
+                || preference != null && !preference.equals(RecipePreference.item(input)));
+            var representative = RecipePreference.representative(inputs);
+            var ranks = new HashMap<StackKey, RouteCost>();
+            inputs.forEach(input -> ranks.put(StackKey.of(input), costs.input(StackKey.of(input),
+                (long) input.getCount() * runs + allocated.getOrDefault(StackKey.of(input), 0L))));
+            inputs.sort(Comparator.comparing((ItemStack input) -> ranks.get(StackKey.of(input)))
+                .thenComparingLong(input -> -Math.min((long) input.getCount() * runs,
+                    available(StackKey.of(input)) + pending.getOrDefault(StackKey.of(input), 0L)
+                        - allocated.getOrDefault(StackKey.of(input), 0L)))
+                .thenComparing(input -> input != representative));
+            if (inputs.isEmpty()) return List.of();
+            var first = inputs.getFirst();
+            if (ranks.get(StackKey.of(first)).missing() > 0
+                && inputs.stream().noneMatch(i -> available(StackKey.of(i)) + pending.getOrDefault(StackKey.of(i), 0L) > 0))
+                first = representative;
+            fallback.add(first.copy());
+            allocated.merge(StackKey.of(first), (long) first.getCount() * runs, Long::sum);
+            choices.add(inputs);
+        }
+        // Reserve each selected slot before selecting the next one. This detects
+        // shared scarce materials immediately, without replanning a full Cartesian
+        // product for every assignment. A missing-input preview still keeps a
+        // concrete fallback, rather than misreporting a recipe cycle.
+        if (trialDepth >= 4) return fallback;
+        var before = snapshot();
+        selected.clear();
+        trialDepth++;
+        try {
+            if (selectProcessSlots(0, choices, runs, selected, new int[]{2048}))
+                return List.copyOf(selected);
+        } finally {
+            trialDepth--;
+            restore(before);
+        }
+        return fallback;
+    }
+
+    private boolean selectProcessSlots(int slot, List<List<ItemStack>> choices, long runs,
+                                       List<ItemStack> selected, int[] budget) {
+        if (slot == choices.size()) return true;
+        var costs = routeCosts.prepare(choices.get(slot).stream().map(StackKey::of).toList());
+        var inputs = new ArrayList<>(choices.get(slot));
+        var ranks = new HashMap<StackKey, RouteCost>();
+        inputs.forEach(input -> ranks.put(StackKey.of(input), costs.input(StackKey.of(input), (long) input.getCount() * runs)));
+        inputs.sort(Comparator.comparing((ItemStack input) -> ranks.get(StackKey.of(input)))
+            .thenComparingLong(input -> -available(StackKey.of(input))));
+        var accepted = substitutes(inputs);
+        for (var input : inputs) {
+            if (--budget[0] < 0) return false;
+            if (costs.complete && ranks.get(StackKey.of(input)).missing() > 0) continue;
+            var before = snapshot();
+            try {
+                try {
+                    ensure(StackKey.of(input), (long) input.getCount() * runs, accepted);
+                } catch (ManualProcessingException ready) {
+                    // A supplied processing chain is a valid deferred input.
+                }
+                selected.add(input.copy());
+                if (selectProcessSlots(slot + 1, choices, runs, selected, budget)) return true;
+                selected.removeLast();
+            } catch (MissingRecipeException | TooComplexException unavailable) {
+                // Backtrack with the reservations of earlier slots intact.
+            } finally {
+                restore(before);
+            }
+        }
+        return false;
+    }
+
+    private boolean planInputs(StackKey parent, long required, long stored, ResourceLocation recipe,
+                               Map<StackKey, Integer> totals, long runs, List<CraftTreeNode> children,
+                               List<CraftStep.Refill> refills) {
+        boolean waiting = false;
+        MissingRecipeException failure = null;
+        for (var entry : totals.entrySet()) {
+            try {
+                children.add(ensureInput(entry.getKey(), entry.getValue(), runs, refills,
+                    alternatives(parent, recipe, entry.getKey())));
+            } catch (ManualProcessingException manual) {
+                waiting = true;
+                children.add(manual.node());
+            } catch (MissingRecipeException missing) {
+                if (failure == null) failure = missing;
+                children.add(missing.missingNode());
+                if (!allowManualPackaging || trialDepth > 0) break;
+            }
+        }
+        if (failure != null) throw failure.under(parent, required, stored, recipe, children);
+        return waiting;
     }
 
     private CraftTreeNode runRoute(StackKey key, Candidate route, long amount, long required, long stored, boolean target) {
@@ -613,17 +1417,33 @@ public final class CraftPlanner {
         if (guard != null && !guard.builtIn() && !guard.template().isEmpty()) {
             var template = StackKey.of(guard.template());
             long count = available(template);
-            if (count < 1) throw MissingRecipeException.leaf(template, false, 1, 0);
+            if (count < 1) {
+                var missing = MissingRecipeException.leaf(template, false, 1, 0);
+                throw missing.under(key, required, stored, route.holder().id(), List.of(missing.node));
+            }
             children.add(CraftTreeNode.leaf(template.proto(), 1, count));
         }
         var refills = new ArrayList<CraftStep.Refill>();
-        for (var entry : aggregate(route.ingredients()).entrySet())
-            children.add(ensureInput(entry.getKey(), entry.getValue(), amount,
-                guard == null && !route.stonecutter() ? refills : null));
-        if (steps.size() >= AutoCraftConfig.MAX_STEPS.get()) throw new TooComplexException();
+        var id = route.holder().id();
+        var totals = aggregate(route.ingredients());
+        int fixed = children.size();
+        var before = !fills.isEmpty() && amount > 1 ? snapshot() : null;
+        boolean waiting = planInputs(key, required, stored, id, totals, amount, children,
+            guard == null && !route.stonecutter() ? refills : null);
+        if (waiting && !refills.isEmpty()) {
+            // Returned containers are unavailable until the parent can actually run.
+            restore(before);
+            children.subList(fixed, children.size()).clear();
+            refills.clear();
+            waiting = planInputs(key, required, stored, id, totals, amount, children, null);
+        }
+        if (waiting) {
+            throw new ManualProcessingException(new CraftTreeNode(key.proto(), required, stored, (int) amount,
+                false, children, Optional.of(id)));
+        }
+        if (steps.size() >= maxSteps) throw new TooComplexException();
         // Final outputs may go straight to the grid. Never spend them on another branch.
         if (!target) produced.merge(key, route.output().getCount() * amount, Long::sum);
-        var id = route.holder().id();
         appendStep(new CraftStep(route.ingredients(), route.output(), (int) amount,
             route.stonecutter(), id, null, guard, target, refills, route.retained()));
         return new CraftTreeNode(key.proto(), required, stored, (int) amount, false, children, Optional.of(id));
@@ -668,7 +1488,7 @@ public final class CraftPlanner {
     }
 
     private CraftTreeNode splitRoutes(StackKey key, List<Candidate> options, long required, long missing,
-                                      long stored, boolean target, boolean expand) {
+                                      long stored, boolean target, boolean expand, Set<ResourceLocation> skip) {
         // Re-select tag inputs after every reservation, including recipes with just one flexible slot.
         boolean flexible = options.stream().anyMatch(c -> c.guard() == null && RecipeData.ingredients(c.holder().value())
             .stream().anyMatch(i -> i.isPresent() && RecipeData.options(i.get(), level).size() > 1));
@@ -700,7 +1520,7 @@ public final class CraftPlanner {
                     break;
                 }
                 if (!progress) break;
-                if (left > 0 && flexible) current = findCandidates(key, left, target);
+                if (left > 0 && flexible) current = findCandidates(key, left, target, skip);
             }
             if (left <= 0) return new CraftTreeNode(key.proto(), required, stored, crafts, false, branches, Optional.empty());
             restore(start);
@@ -716,7 +1536,7 @@ public final class CraftPlanner {
             try {
                 runRoute(key, c, mid, left, 0, target);
                 low = mid;
-            } catch (MissingRecipeException | TooComplexException ex) {
+            } catch (MissingRecipeException | TooComplexException | ManualProcessingException ex) {
                 high = mid - 1;
             } finally {
                 restore(before);
@@ -794,7 +1614,7 @@ public final class CraftPlanner {
         long bestAmount = Long.MIN_VALUE;
         var viable = new ArrayList<ItemStack>();
         for (ItemStack option : options) {
-            var remainder = option.getCraftingRemainingItem();
+            var remainder = FluidFill.remainder(option);
             if (requireNoRemainder && !remainder.isEmpty() && !isFluidContainerRemainder(remainder)) {
                 continue;
             }
@@ -813,19 +1633,40 @@ public final class CraftPlanner {
         if (bestAmount >= required || viable.size() < 2 || trialDepth >= 4) return new Selection(best, true);
         // Use stocked slots first, then choose a craftable material for the remaining slots.
         if (bestAmount >= runs && slots > 1) return new Selection(best, false);
+        var costs = routeCosts.prepare(viable.stream().map(StackKey::of).toList());
+        var ranks = new HashMap<StackKey, RouteCost>();
+        for (var option : viable) {
+            var key = StackKey.of(option);
+            ranks.put(key, costs.input(key, required + allocated.getOrDefault(key, 0L)));
+        }
+        var representative = RecipePreference.representative(viable);
+        var accepted = preferredItem == null ? substitutes(viable) : Set.<StackKey>of();
+        viable.sort(Comparator.comparing((ItemStack s) -> ranks.get(StackKey.of(s)))
+            .thenComparingLong(s -> -available(StackKey.of(s)))
+            .thenComparing(s -> s != representative));
+        if (!viable.isEmpty()) {
+            best = viable.getFirst();
+            bestAmount = available(StackKey.of(best)) - allocated.getOrDefault(StackKey.of(best), 0L);
+        }
+        if (ranks.get(StackKey.of(best)).missing() > 0 && costs.complete)
+            return new Selection(bestAmount <= 0 && viable.stream().noneMatch(s -> available(StackKey.of(s)) > 0)
+                ? representative : best, bestAmount < runs);
         // Prefer a complete alternative. Probe with a snapshot so testing one choice cannot consume
         // the stock required by another. Keep nested scans from exhausting the top-level budget.
-        viable.sort(Comparator.comparingLong((ItemStack s) -> available(StackKey.of(s))).reversed());
         for (int pass = 0; pass < 2; pass++) {
             if (pass == 1 && (slots == 1 || trialDepth >= 2)) break;
             for (var option : viable) {
                 var key = StackKey.of(option);
-                if (trialDepth == 0 ? ++rootTrials > 384 : ++nestedTrials > 160)
+                if (trialDepth == 0 ? ++rootTrials > 96 : ++nestedTrials > 64)
                     return new Selection(best, bestAmount < runs);
                 var before = snapshot();
                 trialDepth++;
                 try {
-                    ensure(key, (pass == 0 ? required : runs) + allocated.getOrDefault(key, 0L));
+                    ensure(key, (pass == 0 ? required : runs) + allocated.getOrDefault(key, 0L), accepted);
+                    return new Selection(option, pass == 0);
+                } catch (ManualProcessingException ready) {
+                    // The complete input chain is supplied and awaits manual work.
+                    // All tentative reservations and boxes are discarded below.
                     return new Selection(option, pass == 0);
                 } catch (MissingRecipeException | TooComplexException ignored) {
                     // Try the next compatible material.
@@ -839,7 +1680,10 @@ public final class CraftPlanner {
     }
 
     private Snapshot snapshot() {
-        return new Snapshot(new HashMap<>(this.produced), new HashMap<>(this.reserved), fluidUsed.isEmpty() ? Map.of() : new HashMap<>(fluidUsed), this.steps.size());
+        return new Snapshot(new HashMap<>(this.produced), new HashMap<>(this.reserved),
+            pending.isEmpty() ? Map.of() : new HashMap<>(pending),
+            pendingSources.isEmpty() ? Map.of() : new HashMap<>(pendingSources),
+            fluidUsed.isEmpty() ? Map.of() : new HashMap<>(fluidUsed), this.steps.size());
     }
 
     private void restore(Snapshot snapshot) {
@@ -847,6 +1691,10 @@ public final class CraftPlanner {
         this.produced.putAll(snapshot.produced());
         this.reserved.clear();
         this.reserved.putAll(snapshot.reserved());
+        pending.clear();
+        pending.putAll(snapshot.pending());
+        pendingSources.clear();
+        pendingSources.putAll(snapshot.pendingSources());
         fluidUsed.clear();
         fluidUsed.putAll(snapshot.fluidUsed());
         while (this.steps.size() > snapshot.steps()) {
@@ -854,7 +1702,9 @@ public final class CraftPlanner {
         }
     }
 
-    private record Snapshot(Map<StackKey, Long> produced, Map<StackKey, Long> reserved, Map<FluidFill, Long> fluidUsed, int steps) {
+    private record Snapshot(Map<StackKey, Long> produced, Map<StackKey, Long> reserved, Map<StackKey, Long> pending,
+                            Map<StackKey, CraftTreeNode> pendingSources,
+                            Map<FluidFill, Long> fluidUsed, int steps) {
     }
 
     private record Candidate(RecipeHolder<?> holder, List<IngredientChoice> ingredients, ItemStack output, boolean stonecutter, SmithingWork.Guard guard, int retained) {
@@ -863,6 +1713,20 @@ public final class CraftPlanner {
     private static final class TooComplexException extends RuntimeException {
         private TooComplexException() {
             super(null, null, false, false);
+        }
+    }
+
+    /** Signals that a package for a player-operated processing step was added to the plan. */
+    private static final class ManualProcessingException extends RuntimeException {
+        private final CraftTreeNode node;
+
+        private ManualProcessingException(CraftTreeNode node) {
+            super(null, null, false, false);
+            this.node = node;
+        }
+
+        private CraftTreeNode node() {
+            return node;
         }
     }
 
@@ -896,13 +1760,14 @@ public final class CraftPlanner {
         /**
          * 失败沿着递归向上传播时，把上层物品也挂进这条断链，玩家在树里能看到「哪个物品的哪条分支补不齐」。
          */
-        private MissingRecipeException under(StackKey parentKey, long parentRequired, long parentStored, ResourceLocation recipeId) {
+        private MissingRecipeException under(StackKey parentKey, long parentRequired, long parentStored, ResourceLocation recipeId,
+                                             List<CraftTreeNode> children) {
             return new MissingRecipeException(
                 this.key,
                 this.cycle,
                 this.required,
                 this.stored,
-                CraftTreeNode.missing(parentKey.proto(), parentRequired, parentStored, List.of(this.node)).withRecipe(recipeId)
+                CraftTreeNode.missing(parentKey.proto(), parentRequired, parentStored, children).withRecipe(recipeId)
             );
         }
 

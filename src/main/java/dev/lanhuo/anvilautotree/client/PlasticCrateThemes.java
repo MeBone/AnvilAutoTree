@@ -1,58 +1,50 @@
 package dev.lanhuo.anvilautotree.client;
 
-import java.lang.reflect.Field;
-import java.util.Map;
-import java.util.WeakHashMap;
+import dev.lanhuo.anvilautotree.client.CraftTreeIcons.Opener;
+import java.util.Optional;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
-import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 
-/** Reads Plasticraft's live screen material and dye without a hard dependency. */
+/** Plasticraft provides material and dye on its screen, including for inventory crates. */
 final class PlasticCrateThemes {
-    private static final Map<AbstractContainerMenu, CrateSkin> SKINS = new WeakHashMap<>();
     private PlasticCrateThemes() {}
 
-    static void capture(Screen screen) {
-        if (!(screen instanceof AbstractContainerScreen<?> container)) return;
-        boolean plasticScreen = false;
-        for (Class<?> type = screen.getClass(); type != null; type = type.getSuperclass()) {
-            if (type.getName().equals("dev.anvilcraft.plasticraft.client.gui.screen.PlasticCrateScreen")) {
-                plasticScreen = true;
-                break;
-            }
-        }
-        if (!plasticScreen) return;
+    static Opener read(Screen screen, Class<?> type) {
         try {
-            Object material = field(screen.getClass(), "material").get(screen);
-            var dyeField = field(screen.getClass(), "dye");
-            Object dye = dyeField.get(screen);
-            if (!(material instanceof Enum<?> materialType)) return;
+            var material = type.getDeclaredField("material");
+            var dye = type.getDeclaredField("dye");
+            material.setAccessible(true);
+            dye.setAccessible(true);
+            var value = material.get(screen);
+            if (!(value instanceof Enum<?> variant)) return null;
+            Object color = dye.get(screen);
+            ItemStack stack = ItemStack.EMPTY;
+            try {
+                var products = Class.forName("dev.anvilcraft.plasticraft.molding.type.MoldingProductTypes");
+                var id = products.getField("CRATE_ID");
+                var factory = Class.forName("dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks");
+                Object result = color == null
+                    ? factory.getMethod("product",material.getType(),id.getType()).invoke(null,value,id.get(null))
+                    : factory.getMethod("product",material.getType(),id.getType(),dye.getType())
+                        .invoke(null,value,id.get(null),color);
+                if (result instanceof Optional<?> item && item.orElse(null) instanceof ItemStack icon)
+                    stack = icon.copyWithCount(1);
+            } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
+                // Older builds can still use the material theme without a molded icon.
+            }
             int tint = -1;
             try {
-                Class<?> palette = Class.forName("dev.anvilcraft.plasticraft.client.renderer.PlasticPaletteTintManager");
-                tint = (Integer) palette.getMethod("tint", material.getClass(), dyeField.getType())
-                    .invoke(palette.getField("INSTANCE").get(null), material, dye);
+                var palette = Class.forName("dev.anvilcraft.plasticraft.client.renderer.PlasticPaletteTintManager");
+                tint = (Integer) palette.getMethod("tint",material.getType(),dye.getType())
+                    .invoke(palette.getField("INSTANCE").get(null),value,color);
             } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
-                // The base molded material still has its own model tint.
+                // A missing palette still allows the base material texture.
             }
-            SKINS.put(container.getMenu(), CrateSkin.find(materialType.name().toLowerCase(java.util.Locale.ROOT), tint));
+            return new Opener(stack, ResourceLocation.fromNamespaceAndPath("anvilcraftplasticraft",
+                variant.name().toLowerCase(java.util.Locale.ROOT)), tint);
         } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
-            // Keep the generic add-on crate theme when a Plasticraft build changes its fields.
+            return null;
         }
-    }
-
-    static CrateSkin forMenu(AbstractContainerMenu menu) {
-        return SKINS.get(menu);
-    }
-
-    private static Field field(Class<?> type, String name) throws NoSuchFieldException {
-        for (Class<?> current = type; current != null; current = current.getSuperclass()) {
-            try {
-                var result = current.getDeclaredField(name);
-                result.setAccessible(true);
-                return result;
-            } catch (NoSuchFieldException ignored) {}
-        }
-        throw new NoSuchFieldException(name);
     }
 }

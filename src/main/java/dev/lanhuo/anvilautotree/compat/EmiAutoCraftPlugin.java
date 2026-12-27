@@ -103,7 +103,8 @@ public final class EmiAutoCraftPlugin implements EmiPlugin {
         var value = holder.value();
         return RecipePreference.supports(value) || SmithingWork.supports(value)
             || value instanceof MultiblockRecipe || value instanceof MultiblockConversionRecipe
-            || value instanceof Multiblock4DRecipe ? holder : null;
+            || value instanceof Multiblock4DRecipe
+            || dev.lanhuo.anvilautotree.api.ProcessingIntegration.supports(value, level) ? holder : null;
     }
 
     private static AbstractContainerScreen<?> source() {
@@ -118,7 +119,8 @@ public final class EmiAutoCraftPlugin implements EmiPlugin {
         var pos = EmiMenuSource.position(screen.getMenu()).orElse(null);
         if (level == null || pos == null) return false;
         if (dev.lanhuo.anvilautotree.api.CrateSources.isCrate(level, pos)) {
-            return !SmithingWork.supports(recipe.value());
+            return !SmithingWork.supports(recipe.value())
+                && !dev.lanhuo.anvilautotree.api.ProcessingIntegration.supports(recipe.value(),level);
         }
         return level.hasChunkAt(pos) && (!SmithingWork.supports(recipe.value()) || screen.getMenu() instanceof StorageMenu);
     }

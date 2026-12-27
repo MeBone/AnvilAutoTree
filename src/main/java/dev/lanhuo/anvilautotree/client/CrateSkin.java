@@ -5,18 +5,21 @@ import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.Rect2i;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.ItemStack;
 
-/** Dye-aware optional sprites for Plasticraft crate windows. */
+/** Optional GUI sprites. All dimensions and slicing are controlled by the resource pack. */
 final class CrateSkin {
     enum Part { FRAME, HEADER, VIEW, SLOT, BUTTON, HOVER, PRESSED, DISABLED }
     private record Layers(ResourceLocation base, ResourceLocation mask) {}
     private final Map<Part, Layers> parts = new EnumMap<>(Part.class);
     private final int tint;
 
-    static CrateSkin find(String material, int color) {
-        if (material == null || material.isBlank()) return null;
-        var root = ResourceLocation.fromNamespaceAndPath("anvilautotree", "crate/anvilcraftplasticraft/" + material + "/");
+    static CrateSkin find(ItemStack icon, ResourceLocation variant, int color) {
+        if (variant == null && icon.isEmpty()) return null;
+        var key = variant != null ? variant : BuiltInRegistries.ITEM.getKey(icon.getItem());
+        var root = ResourceLocation.fromNamespaceAndPath("anvilautotree", "crate/" + key.getNamespace() + "/" + key.getPath() + "/");
         if (!available(root.withSuffix("frame"))) return null;
         var skin = new CrateSkin(root, color);
         return skin.parts.size() == Part.values().length ? skin : null;
@@ -30,9 +33,9 @@ final class CrateSkin {
     private CrateSkin(ResourceLocation root, int color) {
         tint = color | 0xFF000000;
         for (Part part : Part.values()) {
-            var base = root.withSuffix(part.name().toLowerCase(java.util.Locale.ROOT));
+            ResourceLocation base = root.withSuffix(part.name().toLowerCase(java.util.Locale.ROOT));
             if (!available(base)) return;
-            var mask = base.withSuffix("_tint");
+            ResourceLocation mask = base.withSuffix("_tint");
             parts.put(part, new Layers(base, available(mask) ? mask : null));
         }
     }

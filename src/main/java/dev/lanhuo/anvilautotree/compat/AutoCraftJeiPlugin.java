@@ -72,6 +72,7 @@ public final class AutoCraftJeiPlugin implements IModPlugin {
     @Override
     public void onRuntimeAvailable(IJeiRuntime runtime) {
         AutoCraftJeiPlugin.runtime = runtime;
+        RecipeButtonExtensions.runtime(runtime);
         // Also suppress the index entry when JEI is configured to list unlisted items.
         var manager = runtime.getIngredientManager();
         var stacks = mezz.jei.api.constants.VanillaTypes.ITEM_STACK;
@@ -83,6 +84,7 @@ public final class AutoCraftJeiPlugin implements IModPlugin {
     @Override
     public void onRuntimeUnavailable() {
         runtime = null;
+        RecipeButtonExtensions.runtime(null);
     }
 
     @Override

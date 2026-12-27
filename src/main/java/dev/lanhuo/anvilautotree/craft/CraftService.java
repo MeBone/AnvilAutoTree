@@ -1,7 +1,6 @@
 package dev.lanhuo.anvilautotree.craft;
 
 import dev.dubhe.anvilcraft.recipe.multiblock.IMultiblockRecipe;
-import net.minecraft.world.item.Items;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import dev.lanhuo.anvilautotree.net.StorageKind;
@@ -15,6 +14,8 @@ import dev.lanhuo.anvilautotree.storage.StorageCraftingGrid;
 import dev.lanhuo.anvilautotree.storage.CraftingOptions;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import dev.lanhuo.anvilautotree.AutoCraftConfig;
+import dev.lanhuo.anvilautotree.api.ProcessingIntegration;
+import dev.dubhe.anvilcraft.saved.storage.HyperdimensionStorage;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.network.chat.Component;
@@ -32,6 +33,10 @@ public final class CraftService {
     }
 
     public static void handle(ServerPlayer player, CraftRequestPayload payload) {
+        if (dev.lanhuo.anvilautotree.net.RodOffer.ID.equals(payload.recipeId())) {
+            RodRestock.handle(player, payload);
+            return;
+        }
         ServerLevel level = (ServerLevel) player.level();
         var sourcePos = payload.source().left().orElse(null);
         if (player.isSpectator() || (payload.pickBlock() && player.hasInfiniteMaterials())) {
@@ -56,12 +61,12 @@ public final class CraftService {
             return;
         }
         Optional<? extends RecipeHolder<?>> found = level.getRecipeManager().byKey(payload.recipeId());
-        if (found.isEmpty()) {
+        if (found.isEmpty() && !ProcessingIntegration.handlesId(payload.recipeId())) {
             fail(player, payload, "anvilautotree.error.unknown_recipe", kind);
             return;
         }
-        RecipeHolder<?> recipe = found.get();
-        boolean structureRecipe = recipe.value() instanceof IMultiblockRecipe;
+        RecipeHolder<?> recipe = found.orElse(null);
+        boolean structureRecipe = recipe != null && recipe.value() instanceof IMultiblockRecipe;
         if (payload.quantity() < 1 || payload.quantity() > kind.maxOrderQuantity()) {
             String key = structureRecipe ? "anvilautotree.error.invalid_structure_quantity" : "anvilautotree.error.invalid_quantity";
             fail(player, payload, Component.translatable(key, kind.maxOrderQuantity()), kind);
@@ -72,16 +77,26 @@ public final class CraftService {
             fail(player, payload, "anvilautotree.error.batch_grid_unsupported", kind);
             return;
         }
-        StorageAccess stock = crates != null ? crates : new ItemHandlerStorageAccess(storage.getItems(),
+        StorageAccess stock = crates!=null ? crates : new ItemHandlerStorageAccess(storage.getItems(),
             kind == StorageKind.HYPERDIMENSION ? storage.getId() : null);
-        boolean smithing = SmithingWork.supports(recipe.value());
+        boolean smithing = recipe != null && SmithingWork.supports(recipe.value());
         if (smithing && kind != StorageKind.HYPERDIMENSION) {
             fail(player, payload, "anvilautotree.error.smithing_storage", kind);
             return;
         }
-        var result = recipe.value() instanceof dev.dubhe.anvilcraft.recipe.frost.IFrostSmithingRecipe ? ItemStack.EMPTY : RecipeData.result(recipe.value(), level);
+        ItemStack result = ItemStack.EMPTY;
+        if (recipe != null && (payload.pickBlock() || structureRecipe)
+            && !(recipe.value() instanceof dev.dubhe.anvilcraft.recipe.frost.IFrostSmithingRecipe)) {
+            result = RecipeData.result(recipe.value(), level);
+        }
         if (payload.pickBlock() && !result.isEmpty() && stock.count(result) > 0) {
             fail(player, payload, "anvilautotree.error.pick_stock", kind);
+            return;
+        }
+        if (storage instanceof HyperdimensionStorage network && ProcessingIntegration.handle(player, payload, network, recipe)) return;
+        if (recipe == null || kind != StorageKind.HYPERDIMENSION && !structureRecipe
+            && ProcessingIntegration.supports(recipe.value(), level)) {
+            fail(player, payload, "anvilautotree.error.processing_storage", kind);
             return;
         }
         var options = CraftingOptions.resolve(player, payload, storage);
@@ -97,7 +112,8 @@ public final class CraftService {
                 return;
             }
             try {
-                packing = StructurePacking.prepare(recipe.value(), player, access, payload.quantity(), payload.pickBlock() || kind.isCrate());
+                packing = StructurePacking.prepare(recipe.value(), recipe.id(), result,
+                    player, access, payload.quantity(), !options.toStorage());
                 Component problem = packing.check(player, sourcePos, access);
                 if (problem != null) {
                     fail(player, payload, problem, kind);
@@ -107,22 +123,23 @@ public final class CraftService {
                 fail(player, payload, "anvilautotree.error.structure_unpackable", kind);
                 return;
             } catch (StructurePacking.TooManyMaterials exception) {
-                fail(player, payload, payload.pickBlock() || kind.isCrate() ? "anvilautotree.error.structure_inventory_size" : "anvilautotree.error.structure_size", kind);
+                fail(player, payload, !options.toStorage() ? "anvilautotree.error.structure_inventory_size" : "anvilautotree.error.structure_size", kind);
                 return;
             } catch (ReflectiveOperationException | RuntimeException exception) {
                 fail(player, payload, "anvilautotree.error.structure_grid", kind);
                 return;
             }
-            var icon = result.isEmpty() ? Items.SHULKER_BOX.getDefaultInstance() : result;
+            var icon = result.isEmpty() ? AnvilAutoTree.PROCESS_BOX.get().getDefaultInstance() : result;
             plan = CraftPlanner.planStructure(level, access, recipe, icon, payload.quantity(), packing.materials(), payload.preferences());
+        } else if (recipe != null && ProcessingIntegration.supports(recipe.value(), level)) {
+            plan = CraftPlanner.manualProcessing(level, access, recipe.id(), payload.quantity(), payload.preferences());
         } else {
-            var selection = CraftPlanner.select(level, access, recipe, payload.quantity(),
+            var selection = CraftPlanner.selectForPlayer(level, access, recipe, payload.quantity(),
                 payload.pickBlock() || payload.quantity() > 1 || RecipePreference.supportsDirectCraft(recipe.value()), payload.preferences());
             plan = selection.plan();
             recipe = selection.recipe();
         }
         var gridRecipe = recipe;
-
         if (!payload.execute()) {
             PacketDistributor.sendToPlayer(
                 player,
@@ -144,7 +161,15 @@ public final class CraftService {
             );
             return;
         }
-        boolean fillIngredients = !plan.gridInputs().isEmpty();
+        boolean processBoxes = plan.steps().stream()
+            .anyMatch(step -> step.output().is(AnvilAutoTree.PROCESS_BOX.get()));
+        if (payload.toGrid() && processBoxes) {
+            fail(player, payload, "anvilautotree.error.process_box_grid", kind);
+            return;
+        }
+        // A manual-work package is already the delivered output for this order.
+        // Its inputs must stay out of the native crafting grid.
+        boolean fillIngredients = !processBoxes && !plan.gridInputs().isEmpty();
         if (plan.steps().isEmpty() && packing == null && !fillIngredients) {
             PacketDistributor.sendToPlayer(
                 player,
@@ -163,7 +188,7 @@ public final class CraftService {
                 return;
             }
         }
-        StructurePacking structure = packing;
+        StructurePacking structure = processBoxes ? null : packing;
         CraftPlan finalizedPlan = plan;
         var job=new CraftJob(player, access, plan.steps(), kind, payload.requestId(), payload.quantity(), payload.pickBlock(),
             structure == null && !fillIngredients ? null : () -> {
@@ -173,8 +198,9 @@ public final class CraftService {
                 return fillIngredients
                     ? fillGridIngredients(player, sourcePos, finalizedPlan, gridRecipe, access, gridRecipe.value() instanceof StonecutterRecipe)
                     : structure.finish(player, sourcePos, access);
-            }, payload.toGrid() ? (output, count) -> placeInGrid(player, payload, output, count, false) : null, fillIngredients, !options.toStorage() && packing == null);
-        job.guardSource(() -> craftingAvailable.getAsBoolean() && (crates == null || crates.current()));
+            }, payload.toGrid() ? (output, count) -> placeInGrid(player, payload, output, count, false) : null, fillIngredients, !options.toStorage());
+        job.guardSource(() -> craftingAvailable.getAsBoolean() && (crates == null || crates.current())
+            && StorageLookup.resolve(player, payload.source()).filter(current -> current == storage).isPresent());
         CraftJobManager.submit(job);
         PacketDistributor.sendToPlayer(player, CraftResponsePayload.accepted(payload.requestId()));
     }
@@ -212,14 +238,21 @@ public final class CraftService {
      * 规划失败时面板下方只需要写「为什么失败」，缺失哪些物品已经由合成树里的红框节点表达，
      * 不再堆一长串文字。
      */
-    private static Component describeFailure(CraftPlan plan) {
+    static Component describeFailure(CraftPlan plan) {
         if (plan.errors().isEmpty()) {
             return Component.translatable("anvilautotree.error.unsupported_recipe");
         }
+        // The red missing nodes already identify these shortages in the tree.
+        // Suppress the duplicate per-item "no recipe" list beneath the panel.
+        var visibleErrors = plan.errors().stream().filter(error ->
+            !(error.getContents() instanceof net.minecraft.network.chat.contents.TranslatableContents translatable
+                  && (translatable.getKey().equals("anvilautotree.error.no_recipe")
+                      || translatable.getKey().equals("anvilautotree.error.cycle")))).distinct().toList();
+        if (visibleErrors.isEmpty()) return Component.empty();
         MutableComponent text = Component.empty();
-        for (Component error : plan.errors()) {
+        for (Component error : visibleErrors) {
             if (!text.getString().isEmpty()) {
-                text.append("；");
+                text.append("\n");
             }
             text.append(error);
         }
@@ -240,7 +273,7 @@ public final class CraftService {
         return text;
     }
 
-    private static void fail(ServerPlayer player, CraftRequestPayload payload, String translationKey, StorageKind kind) {
+    static void fail(ServerPlayer player, CraftRequestPayload payload, String translationKey, StorageKind kind) {
         fail(player, payload, Component.translatable(translationKey), kind);
     }
 
