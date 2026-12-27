@@ -60,7 +60,7 @@ public final class AutoCraftClientEvents {
             event.setCanceled(true);
             return;
         }
-        if (CraftTreeOverlay.LIVE.quantityKeyPressed(event.getKeyCode(), event.getScanCode(), event.getModifiers())) {
+        if (CraftTreeOverlay.LIVE.quantityKeyPressed(event.getKeyEvent())) {
             event.setCanceled(true);
             return;
         }

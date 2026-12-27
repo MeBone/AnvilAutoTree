@@ -16,6 +16,8 @@ import net.minecraft.server.level.ServerPlayer;
  * {@link #setParallelismSource(ParallelismSource)} 即可接管该数值，无需改动作业执行逻辑。</p>
  */
 public final class CraftJobManager {
+    /** Hard upper bound for aggregate work even when many players queue at once. */
+    private static final int MAX_SERVER_CRAFTS_PER_TICK = 8_192;
     /**
      * 并行度来源，参数为该作业所属玩家。
      */
@@ -26,6 +28,7 @@ public final class CraftJobManager {
 
     private static final List<CraftJob> JOBS = new ArrayList<>();
     private static ParallelismSource parallelismSource = player -> AutoCraftConfig.PARALLEL.get();
+    private static int roundRobinCursor;
 
     private CraftJobManager() {
     }
@@ -46,38 +49,86 @@ public final class CraftJobManager {
     }
 
     public static void clear() {
-        JOBS.forEach(CraftJob::storePendingOutput);
+        var pending = List.copyOf(JOBS);
         JOBS.clear();
+        roundRobinCursor = 0;
+        pending.forEach(CraftJobManager::recoverOutput);
+    }
+
+    static boolean busy(ServerPlayer player) {
+        return JOBS.stream().anyMatch(job -> job.player() == player);
     }
 
     public static int size() {
         return JOBS.size();
     }
 
+    public static int size(ServerPlayer player) {
+        return (int) JOBS.stream().filter(job -> job.player() == player).count();
+    }
+
+    /** Cancels only this player's remaining steps and returns any held output. */
+    public static int cancel(ServerPlayer player) {
+        var cancelled = JOBS.stream().filter(job -> job.player() == player).toList();
+        JOBS.removeAll(cancelled);
+        for (var job : cancelled) {
+            job.abort();
+            complete(job);
+        }
+        return cancelled.size();
+    }
+
     public static void tick(MinecraftServer server) {
         if (JOBS.isEmpty()) {
             return;
         }
-        Iterator<CraftJob> iterator = JOBS.iterator();
-        while (iterator.hasNext()) {
-            CraftJob job = iterator.next();
+        var completed = new ArrayList<CraftJob>();
+        var scheduled = new ArrayList<>(JOBS);
+        int start = Math.floorMod(roundRobinCursor, scheduled.size());
+        int remaining = MAX_SERVER_CRAFTS_PER_TICK;
+        for (int offset = 0; offset < scheduled.size() && remaining > 0; offset++) {
+            CraftJob job = scheduled.get((start + offset) % scheduled.size());
+            if (!JOBS.contains(job)) continue;
             if (job.player().isRemoved()) {
                 // 玩家已离线：直接回收，避免对失效实体继续扣料/发包
-                job.storePendingOutput();
-                iterator.remove();
+                JOBS.remove(job);
+                recoverOutput(job);
                 continue;
             }
             try {
-                job.tick(job.craftsPerTick(parallelismFor(job.player())));
+                int budget = Math.min(remaining, job.craftsPerTick(parallelismFor(job.player())));
+                long used = job.tick(budget);
+                remaining -= (int) Math.min(remaining, Math.max(0, used));
             } catch (RuntimeException exception) {
                 // 单个作业出错不能把服务端 tick 带崩
                 AnvilAutoTree.LOGGER.error("后台合成作业执行失败", exception);
                 job.abort();
             }
             if (job.isFinished()) {
-                iterator.remove();
-                job.complete();
+                JOBS.remove(job);
+                completed.add(job);
             }
+        }
+        roundRobinCursor = JOBS.isEmpty() ? 0 : (start + 1) % JOBS.size();
+        // Completion may call a delivery callback which submits another job.
+        // Finish after the iterator closes so those jobs start on the next tick.
+        completed.forEach(CraftJobManager::complete);
+    }
+
+    private static void complete(CraftJob job) {
+        try {
+            job.complete();
+        } catch (RuntimeException exception) {
+            AnvilAutoTree.LOGGER.error("Unable to complete crafting job", exception);
+            recoverOutput(job);
+        }
+    }
+
+    private static void recoverOutput(CraftJob job) {
+        try {
+            job.storePendingOutput();
+        } catch (RuntimeException exception) {
+            AnvilAutoTree.LOGGER.error("Unable to return pending crafting output", exception);
         }
     }
 }

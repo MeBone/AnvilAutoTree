@@ -77,11 +77,13 @@ public final class AutoCraftJeiPlugin implements IModPlugin {
         if (manager.getAllIngredients(stacks).stream().anyMatch(s -> s.is(AnvilAutoTree.PIG.get()))) {
             manager.removeIngredientsAtRuntime(stacks, java.util.List.of(AnvilAutoTree.PIG.get().getDefaultInstance()));
         }
+        RecipeButtonExtensions.runtime(runtime);
     }
 
     @Override
     public void onRuntimeUnavailable() {
         runtime = null;
+        RecipeButtonExtensions.runtime(null);
     }
 
     @Override

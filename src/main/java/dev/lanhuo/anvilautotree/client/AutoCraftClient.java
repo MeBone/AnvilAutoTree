@@ -16,6 +16,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.neoforged.neoforge.client.network.ClientPacketDistributor;
@@ -38,10 +39,15 @@ public final class AutoCraftClient {
     private static final int QUANTITY_PREVIEW_DELAY = 4;
 
     private static Pending pending;
+    private static net.minecraft.world.item.ItemStack sourceIcon = net.minecraft.world.item.ItemStack.EMPTY;
     private static Optional<UUID> plannedStorage = Optional.empty();
     private static boolean planFailed;
     private static boolean confirmed;
     private static boolean toGrid;
+    private static boolean processing;
+    /** Processing recipes can either be delegated to a configured golem or packed for manual work. */
+    private static boolean golemDelegation = true;
+    private static boolean golemProviderAvailable;
     private static boolean crate;
     private static int quantity = 1;
     private static int requestSequence;
@@ -51,6 +57,8 @@ public final class AutoCraftClient {
     private static int replayDelay = -1;
     private static int replayAttempts;
     private static int waitTicks = -1;
+    private static boolean initialPlan;
+    private static long planStarted;
 
     private AutoCraftClient() {
     }
@@ -68,6 +76,24 @@ public final class AutoCraftClient {
     public static void planSmithing(AbstractContainerMenu container, BlockPos sourcePos, RecipeHolder<?> recipe,
                                     Player player, java.util.Map<String, net.minecraft.resources.Identifier> variants) {
         plan(container, Either.left(sourcePos), recipe, player, null, java.util.Map.copyOf(variants));
+    }
+
+    public static void openRod(dev.lanhuo.anvilautotree.net.RodOffer offer) {
+        var mc = Minecraft.getInstance();
+        var player = mc.player;
+        if (player == null || mc.screen != null || !canStartPickBlock()
+            || !dev.dubhe.anvilcraft.item.BuildingRodItem.isHeld(player)) return;
+        begin(new Pending(player.inventoryMenu,null,offer.type().id(),null,
+            Either.right(offer.token()),java.util.Map.of()),player);
+        mc.setScreen(new CraftTreePickScreen());
+        CraftTreeOverlay.LIVE.show(java.util.List.of(new dev.lanhuo.anvilautotree.net.CraftNodePayload(
+            -1, dev.dubhe.anvilcraft.item.BuildingRodItem.heldRod(player), 1, 0, 0, false)),
+            Component.translatable("anvilautotree.status.planning"), false,
+            dev.lanhuo.anvilautotree.net.StorageKind.HYPERDIMENSION, 1,
+            AutoCraftClient::changeQuantity, AutoCraftClient::confirm, AutoCraftClient::cancel);
+        CraftTreeOverlay.LIVE.setSourceIcon(sourceIcon, player.inventoryMenu, true);
+        CraftTreeOverlay.LIVE.setRodOrder(java.util.List.of());
+        CraftTreeOverlay.LIVE.markPlanning(1);
     }
 
     static void planPickBlock(UUID storageId, RecipeHolder<?> recipe, Player player) {
@@ -104,21 +130,35 @@ public final class AutoCraftClient {
         Predicate<Player> transfer,
         java.util.Map<String, net.minecraft.resources.Identifier> variants
     ) {
+        begin(new Pending(container, transfer, recipe.id().identifier(), recipe.value(), source, variants), player);
+    }
+
+    public static void planExternal(AbstractContainerMenu menu, BlockPos pos, Identifier id, Player player) {
+        begin(new Pending(menu, null, id, null, Either.left(pos), java.util.Map.of()), player);
+    }
+
+    private static void begin(Pending next, Player player) {
         if (pending != null) {
-            if (confirmed || (pending.container() == container && pending.recipe().id().equals(recipe.id()) && !planFailed)) {
+            if (confirmed || (pending.container() == next.container() && pending.id().equals(next.id()) && !planFailed)) {
                 return;
             }
             clear();
         }
-        pending = new Pending(container, transfer, recipe, source, variants);
+        pending = next;
+        initialPlan = true;
+        processing = next.recipe() != null && dev.lanhuo.anvilautotree.api.ProcessingIntegration.supports(
+            next.recipe(), Minecraft.getInstance().level);
+        golemProviderAvailable = dev.lanhuo.anvilautotree.api.ProcessingIntegration.hasDelegationProvider();
+        golemDelegation = golemProviderAvailable;
+        sourceIcon = CraftTreeIcons.resolve(next.container(),next.source(),player,next.rod());
         requestId = ++requestSequence;
         sendPlan();
         player.sendOverlayMessage(Component.translatable("anvilautotree.status.planning"));
     }
 
     private static void sendPlan() {
-        refreshTicks = 30;
-        waitTicks = PLAN_TIMEOUT;
+        planStarted = System.nanoTime();
+        waitTicks = pending != null && pending.rod() ? PLAN_TIMEOUT * 3 : PLAN_TIMEOUT;
         sendRequest(Optional.empty());
     }
 
@@ -161,15 +201,24 @@ public final class AutoCraftClient {
             return;
         }
         var choices = AutoCraftClientConfig.recipePreferences();
-        while (choices.size() + pending.variants().size() + 1 > dev.lanhuo.anvilautotree.craft.RecipePreference.MAX_ENTRIES)
+        choices.remove("golem:delivery");
+        choices.remove(GOLEM_DELEGATION_KEY);
+        boolean lockDelivery = storageId.isPresent() && pending.recipe() instanceof IMultiblockRecipe;
+        int reserved = pending.variants().size() + (lockDelivery ? 1 : 0);
+        while (choices.size() + reserved + 1 > dev.lanhuo.anvilautotree.craft.RecipePreference.MAX_ENTRIES)
             choices.pollFirstEntry();
         choices.putAll(pending.variants());
         choices.remove(dev.lanhuo.anvilautotree.storage.CraftingOptions.INVENTORY_KEY);
         if (AutoCraftClientConfig.useInventory()) choices.put(
             dev.lanhuo.anvilautotree.storage.CraftingOptions.INVENTORY_KEY,
             Identifier.parse(dev.lanhuo.anvilautotree.storage.CraftingOptions.ENABLED));
+        if (lockDelivery) {
+            choices.put("golem:delivery", Identifier.parse(processing ? "anvilgolem:process" : "anvilgolem:pack"));
+        }
+        if (processing && golemProviderAvailable) choices.put(GOLEM_DELEGATION_KEY,
+            Identifier.parse(golemDelegation ? GOLEM_DELEGATION_ENABLED : GOLEM_DELEGATION_DISABLED));
         ClientPacketDistributor.sendToServer(new CraftRequestPayload(
-            pending.source(), pending.recipe().id().identifier(), pending.recipe().value() instanceof StonecutterRecipe,
+            pending.source(), pending.id(), pending.recipe() instanceof StonecutterRecipe,
             storageId, quantity, requestId, toGrid, choices
         ));
     }
@@ -178,7 +227,9 @@ public final class AutoCraftClient {
         if (pending == null || payload.requestId() != requestId) {
             return;
         }
-        if (payload.phase() == CraftResponsePayload.PHASE_PLAN && !confirmed) {
+        if (!confirmed && (payload.phase() == CraftResponsePayload.PHASE_PLAN
+            || payload.phase() == CraftResponsePayload.PHASE_PROCESS_PLAN)) {
+            processing = processing || payload.phase() == CraftResponsePayload.PHASE_PROCESS_PLAN;
             handlePlan(payload);
         } else if (payload.phase() == CraftResponsePayload.PHASE_ACCEPTED && confirmed) {
             waitTicks = -1;
@@ -195,6 +246,7 @@ public final class AutoCraftClient {
      * 并回到终端界面），以及新界面是 JEI 自己的界面（侧边栏会自动隐藏，回到终端时再显示）。</p>
      */
     public static void onScreenOpening(Screen newScreen) {
+        CraftTreeIcons.capture(newScreen);
         if (pending == null) {
             return;
         }
@@ -278,7 +330,9 @@ public final class AutoCraftClient {
         crate = payload.storage().kind().isCrate();
         // 规划失败时也把树显示出来：缺失的物品会以红框节点出现，原因写在面板底部，
         // 不再只靠聊天栏文字提示。
-        Component message = payload.success() ? null : payload.message();
+        Component message = payload.message().getString().isEmpty() ? null : payload.message();
+        long elapsedTicks = Math.max(0, (System.nanoTime() - planStarted) / 50_000_000L);
+        refreshTicks = (int) Math.max(30, Math.min(200, Math.max(payload.tree().size() / 4, elapsedTicks * 4)));
         boolean canConfirm = payload.success() && plannedStorage.isPresent();
         if (CraftTreeOverlay.LIVE.isVisible()) {
             CraftTreeOverlay.LIVE.updatePlan(payload.tree(), message, canConfirm, payload.storage().kind(), quantity);
@@ -286,9 +340,19 @@ public final class AutoCraftClient {
             CraftTreeOverlay.LIVE.show(payload.tree(), message, canConfirm, payload.storage().kind(), quantity,
                 AutoCraftClient::changeQuantity, AutoCraftClient::confirm, AutoCraftClient::cancel);
         }
-        CraftTreeOverlay.LIVE.setDelivery(pending.recipe().value() instanceof IMultiblockRecipe, pending.pickBlock(),
-            dev.lanhuo.anvilautotree.craft.SmithingWork.supports(pending.recipe().value()));
-        CraftTreeOverlay.LIVE.setOptions(payload.storage().toStorage());
+        if (sourceIcon.isEmpty() && Minecraft.getInstance().player != null)
+            sourceIcon = CraftTreeIcons.terminal(Minecraft.getInstance().player,payload.storage().id().orElse(null));
+        CraftTreeOverlay.LIVE.setSourceIcon(sourceIcon, pending.container(), pending.rod());
+        CraftTreeOverlay.LIVE.setDelivery(!processing && pending.recipe() instanceof IMultiblockRecipe, pending.pickBlock(), processing,
+            dev.lanhuo.anvilautotree.craft.SmithingWork.supports(pending.recipe()));
+        CraftTreeOverlay.LIVE.setGolemDelegation(golemDelegation, golemProviderAvailable);
+        // A worker can only take materials from its bound network.
+        CraftTreeOverlay.LIVE.setOptions(payload.storage().toStorage(), !processing);
+        if (pending.rod()) CraftTreeOverlay.LIVE.setRodOrder(payload.tree());
+        if (initialPlan) {
+            CraftTreeOverlay.LIVE.focusRoot();
+            initialPlan = false;
+        }
         planFailed = !payload.success();
     }
 
@@ -299,7 +363,9 @@ public final class AutoCraftClient {
         waitTicks = -1;
         Minecraft minecraft = Minecraft.getInstance();
         if (minecraft.player != null) {
-            if (payload.success()) minecraft.player.sendSystemMessage(payload.message());
+            if (pending.rod() && payload.success()) minecraft.player.sendOverlayMessage(Component.translatable(
+                payload.storage().toStorage() ? "anvilautotree.rod.done.storage" : "anvilautotree.rod.done.inventory"));
+            else if (payload.success()) minecraft.player.sendSystemMessage(payload.message());
             else minecraft.player.sendOverlayMessage(payload.message());
         }
         if (pending.pickBlock()) {
@@ -307,7 +373,7 @@ public final class AutoCraftClient {
             return;
         }
         boolean gridFilled = payload.phase() == CraftResponsePayload.PHASE_GRID_FILLED;
-        if (payload.success() && (gridFilled || toGrid || (!crate && pending.recipe().value() instanceof IMultiblockRecipe)) && minecraft.screen instanceof
+        if (payload.success() && (gridFilled || toGrid) && minecraft.screen instanceof
             dev.dubhe.anvilcraft.client.gui.screen.StorageScreen screen && screen.getMenu() == pending.container()) {
             StorageScreenAccess.showCrafting(screen);
         }
@@ -327,7 +393,7 @@ public final class AutoCraftClient {
         }
         confirmed = true;
         requestId = ++requestSequence;
-        toGrid = sendToGrid;
+        toGrid = sendToGrid && !processing;
         sendRequest(plannedStorage);
         waitTicks = JOB_TIMEOUT;
         minecraft.player.sendOverlayMessage(Component.translatable("anvilautotree.status.crafting"));
@@ -344,12 +410,16 @@ public final class AutoCraftClient {
     private static void clear() {
         CraftTreeOverlay.LIVE.hide();
         pending = null;
+        sourceIcon = net.minecraft.world.item.ItemStack.EMPTY;
         AutoCraftClientConfig.clearRecipePreferences();
         plannedStorage = Optional.empty();
         planFailed = false;
         confirmed = false;
         toGrid = false;
         crate = false;
+        processing = false;
+        golemDelegation = true;
+        golemProviderAvailable = false;
         quantity = 1;
         previewDelay = 0;
         replayDelay = -1;
@@ -357,13 +427,25 @@ public final class AutoCraftClient {
         waitTicks = -1;
     }
 
+    public static final String GOLEM_DELEGATION_KEY = "golem:delegate";
+    public static final String GOLEM_DELEGATION_ENABLED = "anvilgolem:enabled";
+    public static final String GOLEM_DELEGATION_DISABLED = "anvilgolem:disabled";
+
+    static void toggleGolemDelegation() {
+        if (pending == null || confirmed || !processing || !golemProviderAvailable) return;
+        golemDelegation = !golemDelegation;
+        replan();
+    }
+
     private record Pending(
         AbstractContainerMenu container,
         Predicate<Player> transfer,
-        RecipeHolder<?> recipe,
+        Identifier id,
+        Recipe<?> recipe,
         Either<BlockPos, UUID> source,
         java.util.Map<String, net.minecraft.resources.Identifier> variants
     ) {
+        boolean rod() { return dev.lanhuo.anvilautotree.net.RodOffer.ID.equals(id); }
         boolean pickBlock() {
             return source.right().isPresent();
         }

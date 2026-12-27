@@ -2,9 +2,12 @@ package dev.lanhuo.anvilautotree.craft;
 
 import dev.dubhe.anvilcraft.recipe.multiblock.Multiblock4DRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockRecipe;
+import dev.dubhe.anvilcraft.recipe.sync.RecipesRecord;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.item.ItemStack;
@@ -19,6 +22,26 @@ public final class RecipeData {
 
     public static ResourceKey<Recipe<?>> key(Identifier id) {
         return ResourceKey.create(Registries.RECIPE, id);
+    }
+
+    public static Identifier processType(Level level, Identifier id) {
+        var map = RecipesRecord.getRecipes(level);
+        var holder = map == null ? null : map.byKey(key(id));
+        if (holder == null) return id;
+        var type = BuiltInRegistries.RECIPE_TYPE.getKey(holder.value().getType());
+        return type == null ? id : type;
+    }
+
+    public static Component processName(Level level, Identifier id) {
+        var type = processType(level, id);
+        return switch (type.toString()) {
+            case "minecraft:smelting" -> Component.translatable("block.minecraft.furnace");
+            case "minecraft:blasting" -> Component.translatable("block.minecraft.blast_furnace");
+            case "minecraft:smoking" -> Component.translatable("block.minecraft.smoker");
+            case "minecraft:campfire_cooking" -> Component.translatable("block.minecraft.campfire");
+            default -> Component.translatableWithFallback("gui." + type.getNamespace() + ".category." + type.getPath(),
+                type.toString());
+        };
     }
 
     public static List<Optional<Ingredient>> ingredients(Recipe<?> recipe) {
