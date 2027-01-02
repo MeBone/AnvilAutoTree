@@ -12,7 +12,7 @@
 
 ## 1.1.5 适配版本
 
-- Minecraft 26.1.2，NeoForge 26.1.2.126，AnvilCraft 1.6.1+build.3417。
+- Minecraft 26.1.2，NeoForge 26.1.2.127，AnvilCraft 1.6.1+build.3417。
 - 使用配方界面时安装 JEI 29.54.0.123 及其前置 [MezzConfig 0.7.6](https://modrinth.com/mod/mezzconfig/version/lAPeodig)。MezzConfig GUI 是独立的可选组件。
 - 更新时先移走旧版 AutoTree，仅保留与游戏版本匹配的一份 JAR。
 
