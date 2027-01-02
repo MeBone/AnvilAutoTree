@@ -12,7 +12,7 @@ version = project.mod_version
 group = project.maven_group
 
 base {
-    archivesName = "${project.mod_id}-mc26.1.2"
+    archivesName = "${project.mod_id}-mc${project.minecraft_version}"
 }
 
 java {
@@ -80,7 +80,8 @@ processResources {
         mod_version      : project.mod_version,
         mod_name         : project.mod_name,
         mod_authors      : project.mod_authors,
-        mod_description  : project.mod_description
+        mod_description  : project.mod_description,
+        jei_version      : project.jei_version
     ]
     inputs.properties props
     filesMatching('META-INF/neoforge.mods.toml') {

@@ -1,9 +1,10 @@
 package dev.lanhuo.anvilautotree.craft;
 
-import java.util.List;
-import java.util.Optional;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.List;
+import java.util.Optional;
 
 /**
  * 合成树的展示节点（由规划器在规划过程中一并生成，供确认界面的合成树使用）。

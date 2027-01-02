@@ -1,21 +1,25 @@
 package dev.lanhuo.anvilautotree.compat;
 
-import dev.lanhuo.anvilautotree.client.AutoCraftClient;
-
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
+import dev.lanhuo.anvilautotree.client.AutoCraftClient;
 import dev.lanhuo.anvilautotree.client.CraftTreeOverlay;
 import dev.lanhuo.anvilautotree.client.CraftTreePickScreen;
-import mezz.jei.api.gui.handlers.IGuiProperties;
-import net.minecraft.client.gui.screens.Screen;
-import java.util.Collection;
 import mezz.jei.api.IModPlugin;
 import mezz.jei.api.JeiPlugin;
 import mezz.jei.api.gui.handlers.IGlobalGuiHandler;
+import mezz.jei.api.gui.handlers.IGuiProperties;
+import mezz.jei.api.recipe.IFocusGroup;
+import mezz.jei.api.recipe.RecipeIngredientRole;
 import mezz.jei.api.registration.IAdvancedRegistration;
 import mezz.jei.api.registration.IGuiHandlerRegistration;
 import mezz.jei.api.runtime.IJeiRuntime;
+import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.item.ItemStack;
+
+import java.util.Collection;
+import java.util.Optional;
 
 /**
  * JEI 适配：把合成树侧边栏占用的区域告诉 JEI。
@@ -30,6 +34,14 @@ public final class AutoCraftJeiPlugin implements IModPlugin {
         Identifier.fromNamespaceAndPath(AnvilAutoTree.MOD_ID, "jei_plugin");
     private static boolean recipeButtonRegistered;
     private static IJeiRuntime runtime;
+
+    /** Use the same captured pig for recipe visibility and the native collision preview. */
+    public static Optional<ItemStack> focusedPigAmber(IFocusGroup focus) {
+        return focus.getItemStackFocuses(RecipeIngredientRole.INPUT)
+            .map(f -> f.getTypedValue().getIngredient())
+            .filter(PigAmber::matches)
+            .findFirst();
+    }
 
     static boolean craftingLocked() {
         var jei = runtime;

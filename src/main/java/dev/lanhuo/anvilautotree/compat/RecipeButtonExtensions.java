@@ -1,11 +1,12 @@
 package dev.lanhuo.anvilautotree.compat;
 
-import java.util.Objects;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.function.Supplier;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.gui.buttons.IIconButtonController;
 import mezz.jei.api.runtime.IJeiRuntime;
+
+import java.util.Objects;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Supplier;
 
 /** Client-side extension point loaded only by the optional JEI integration. */
 public final class RecipeButtonExtensions {

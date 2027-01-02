@@ -4,11 +4,13 @@ import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
 import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.lanhuo.anvilautotree.craft.ItemHandlerStorageAccess;
 import dev.lanhuo.anvilautotree.craft.StorageAccess;
-import java.util.*;
-import java.util.stream.Stream;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.stream.Stream;
 
 /** A snapshot of the player's authorized AnvilCraft crafting view, not a scan of nearby inventories. */
 public final class CrateAccess implements StorageAccess {

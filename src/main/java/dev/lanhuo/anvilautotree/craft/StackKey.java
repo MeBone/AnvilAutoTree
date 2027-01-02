@@ -1,7 +1,8 @@
 package dev.lanhuo.anvilautotree.craft;
 
-import java.util.Objects;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.Objects;
 
 /**
  * 以「物品 + 数据组件」为键的栈标识。

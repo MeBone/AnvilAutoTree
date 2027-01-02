@@ -3,21 +3,22 @@ package dev.lanhuo.anvilautotree.storage;
 import com.mojang.datafixers.util.Either;
 import dev.dubhe.anvilcraft.api.TerminalSessions;
 import dev.dubhe.anvilcraft.block.entity.storage.StorageBlockEntity;
-import dev.dubhe.anvilcraft.saved.storage.LargeCrateStorage;
-import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
-import dev.lanhuo.anvilautotree.api.CrateSources;
-import net.minecraft.core.registries.BuiltInRegistries;
-import dev.lanhuo.anvilautotree.net.StorageKind;
 import dev.dubhe.anvilcraft.item.HyperdimensionTerminalItem;
 import dev.dubhe.anvilcraft.item.TerminalItem;
 import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
+import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.HyperdimensionStorage;
+import dev.dubhe.anvilcraft.saved.storage.LargeCrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.ShulkerContainerStorage;
 import dev.dubhe.anvilcraft.saved.storage.Storages;
+import dev.lanhuo.anvilautotree.api.CrateSources;
+import dev.lanhuo.anvilautotree.net.StorageKind;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerPlayer;
+
 import java.util.Optional;
 import java.util.UUID;
-import net.minecraft.core.BlockPos;
-import net.minecraft.server.level.ServerPlayer;
 
 public final class StorageLookup {
     private StorageLookup() {

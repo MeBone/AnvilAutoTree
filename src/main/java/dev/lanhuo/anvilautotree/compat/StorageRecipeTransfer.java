@@ -3,21 +3,21 @@ package dev.lanhuo.anvilautotree.compat;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import dev.lanhuo.anvilautotree.client.AutoCraftClient;
 import dev.lanhuo.anvilautotree.client.AutoCraftTransferError;
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
-import java.util.Optional;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
-import mezz.jei.api.recipe.types.IRecipeType;
 import mezz.jei.api.recipe.transfer.IRecipeTransferError;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandler;
-import net.minecraft.client.gui.screens.Screen;
+import mezz.jei.api.recipe.types.IRecipeType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.crafting.RecipeHolder;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Optional;
 
 /** Uses the recipe handler selected by JEI, including its native inventory and grid semantics. */
 public final class StorageRecipeTransfer<C extends AbstractContainerMenu, R> implements IRecipeTransferHandler<C, R> {
@@ -49,6 +49,7 @@ public final class StorageRecipeTransfer<C extends AbstractContainerMenu, R> imp
     public static <C extends AbstractContainerMenu, R> IRecipeTransferHandler<C, R> wrap(
         C menu, IRecipeType<R> recipeType, IRecipeTransferHandler<C, R> handler
     ) {
+        if (handler instanceof StorageRecipeTransfer<?, ?>) return handler;
         if (!recipeType.equals(RecipeTypes.CRAFTING) && !recipeType.equals(RecipeTypes.STONECUTTING)) {
             return handler;
         }

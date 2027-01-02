@@ -7,14 +7,6 @@ import dev.dubhe.anvilcraft.recipe.sync.RecipesRecord;
 import dev.lanhuo.anvilautotree.craft.RecipeData;
 import dev.lanhuo.anvilautotree.craft.StackKey;
 import dev.lanhuo.anvilautotree.craft.StandaloneProcessingProvider;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.WeakHashMap;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeMap;
@@ -24,6 +16,15 @@ import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.loot.providers.number.BinomialDistributionGenerator;
 import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
 
 /** Lossless, single-material conversions, rebuilt only when synced recipes change. */
 final class ReversibleRecipes {

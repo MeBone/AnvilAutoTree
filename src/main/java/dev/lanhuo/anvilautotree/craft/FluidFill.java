@@ -2,14 +2,14 @@ package dev.lanhuo.anvilautotree.craft;
 
 import dev.dubhe.anvilcraft.api.StoragePortManager;
 import dev.dubhe.anvilcraft.api.fluid.FluidHandlerWrapper;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.fluids.FluidType;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
 record FluidFill(UUID storage, FluidStack fluid, ItemStack container, ItemStack result, int available) {
     static ItemStack remainder(ItemStack stack) {
@@ -22,7 +22,7 @@ record FluidFill(UUID storage, FluidStack fluid, ItemStack container, ItemStack 
         var options = new ArrayList<FluidFill>();
         for (var entry : StoragePortManager.collect(storage)) {
             var bucket = entry.icon().copyWithAmount(FluidType.BUCKET_VOLUME);
-            var filled = FluidUtil.getFilledBucket(bucket);
+            var filled = FluidHandlerWrapper.determineFilledContainer(bucket, Items.BUCKET.getDefaultInstance());
             if (!filled.isEmpty() && remainder(filled).is(Items.BUCKET)) {
                 options.add(new FluidFill(storage, bucket, Items.BUCKET.getDefaultInstance(), filled, entry.amount()));
             }

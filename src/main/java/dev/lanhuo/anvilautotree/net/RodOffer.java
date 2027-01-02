@@ -1,12 +1,13 @@
 package dev.lanhuo.anvilautotree.net;
 
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
-import java.util.UUID;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.Identifier;
+
+import java.util.UUID;
 
 /** Server issues an opaque handle. The client never supplies materials or counts. */
 public record RodOffer(UUID token) implements CustomPacketPayload {

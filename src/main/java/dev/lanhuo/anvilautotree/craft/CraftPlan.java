@@ -1,8 +1,9 @@
 package dev.lanhuo.anvilautotree.craft;
 
-import java.util.List;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.List;
 
 /**
  * 一次自动合成的规划结果。

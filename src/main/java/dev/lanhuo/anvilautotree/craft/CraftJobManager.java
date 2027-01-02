@@ -1,12 +1,12 @@
 package dev.lanhuo.anvilautotree.craft;
 
-import dev.lanhuo.anvilautotree.AutoCraftConfig;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
-import java.util.ArrayList;
-import java.util.Iterator;
-import java.util.List;
+import dev.lanhuo.anvilautotree.AutoCraftConfig;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * 后台合成作业队列。

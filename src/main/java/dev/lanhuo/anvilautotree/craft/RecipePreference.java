@@ -1,6 +1,5 @@
 package dev.lanhuo.anvilautotree.craft;
 
-import java.util.List;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -9,40 +8,52 @@ import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+
 public final class RecipePreference {
     public static final int MAX_ENTRIES = 256;
 
     /** Per-order opt-out, carried in the same output preference as a manual recipe. */
     public static final Identifier CANCELLED = Identifier.fromNamespaceAndPath("anvilautotree", "stock_only");
 
-    public static boolean cancelled(java.util.Map<String, Identifier> choices, ItemStack output) {
+    public static boolean cancelled(Map<String, Identifier> choices, ItemStack output) {
         return !choices.isEmpty() && CANCELLED.equals(choices.get(recipe(output)));
     }
 
     private RecipePreference() {}
 
     public static String recipe(ItemStack output) {
-        return "recipe/" + item(output);
+        return recipe(item(output));
+    }
+
+    public static String recipe(Identifier item) {
+        return "recipe/" + item;
+    }
+
+    /** A remembered route is a first choice. Only recipe/ entries restrict the search. */
+    public static String defaultRecipe(Identifier item) {
+        return "default/" + item;
     }
 
     public static String ingredient(Identifier recipe, int slot) {
         return "ingredient/" + recipe + "/" + slot;
     }
 
-
     // All occurrences of the same ingredient share one preference, including legacy per-slot settings.
-    public static java.util.List<Integer> group(Recipe<?> recipe, int slot) {
+    public static List<Integer> group(Recipe<?> recipe, int slot) {
         var inputs = RecipeData.ingredients(recipe);
         var selected = inputs.get(slot);
-        var slots = new java.util.ArrayList<Integer>();
+        var slots = new ArrayList<Integer>();
         for (int i = 0; i < inputs.size(); i++) {
             if (inputs.get(i).equals(selected)) slots.add(i);
         }
         return slots;
     }
 
-    public static Identifier preferred(java.util.Map<String, Identifier> preferences, Identifier id,
-                                       java.util.List<Integer> group) {
+    public static Identifier preferred(Map<String, Identifier> preferences, Identifier id,
+                                       List<Integer> group) {
         for (var slot : group) {
             var chosen = preferences.get(ingredient(id, slot));
             if (chosen != null) return chosen;
@@ -66,7 +77,7 @@ public final class RecipePreference {
         try {
             var actions = recipe.getClass().getMethod("kjs$getIngredientActions").invoke(recipe);
             var modifier = recipe.getClass().getMethod("kjs$getModifyResult").invoke(recipe);
-            return actions instanceof java.util.List<?> list && list.isEmpty()
+            return actions instanceof List<?> list && list.isEmpty()
                 && (modifier == null || "".equals(modifier));
         } catch (ReflectiveOperationException | LinkageError exception) {
             return false;

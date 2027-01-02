@@ -3,16 +3,16 @@ package dev.lanhuo.anvilautotree.api;
 import dev.dubhe.anvilcraft.block.entity.storage.StorageBlockEntity;
 import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.LargeCrateStorage;
-import dev.dubhe.anvilcraft.saved.storage.StorageType;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
-import java.lang.reflect.Method;
-import java.util.List;
-import java.util.concurrent.CopyOnWriteArrayList;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.level.Level;
 import net.neoforged.fml.ModList;
+
+import java.lang.reflect.Method;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /**
  * Ordinary crate blocks need no registration. For a menu with a virtual source,

@@ -2,7 +2,6 @@ package dev.lanhuo.anvilautotree.client;
 
 import dev.lanhuo.anvilautotree.net.CraftNodePayload;
 import dev.lanhuo.anvilautotree.net.StorageKind;
-import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -11,6 +10,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Items;
 import org.lwjgl.glfw.GLFW;
+
+import java.util.List;
 
 final class CraftTreeLayoutScreen extends Screen {
     private static final Identifier TERMINAL = Identifier.fromNamespaceAndPath(
@@ -55,7 +56,8 @@ final class CraftTreeLayoutScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fill(0, 0, width, height, 0xFF272831);
         if (minecraft.getResourceManager().getResource(TERMINAL).isPresent()) {
-            graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, TERMINAL, (width - TERMINAL_WIDTH) / 2, (height - TERMINAL_HEIGHT) / 2,
+            graphics.blit(net.minecraft.client.renderer.RenderPipelines.GUI_TEXTURED, TERMINAL,
+                (width - TERMINAL_WIDTH) / 2, (height - TERMINAL_HEIGHT) / 2,
                 0, 0, TERMINAL_WIDTH, TERMINAL_HEIGHT, 512, 256);
         }
         preview.render(graphics, mouseX, mouseY);

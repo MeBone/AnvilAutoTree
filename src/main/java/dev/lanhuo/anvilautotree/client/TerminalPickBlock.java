@@ -1,7 +1,5 @@
 package dev.lanhuo.anvilautotree.client;
 
-import dev.lanhuo.anvilautotree.craft.RecipeData;
-import dev.dubhe.anvilcraft.recipe.sync.RecipesRecord;
 import dev.dubhe.anvilcraft.client.rpc.TerminalJeiStorageCache;
 import dev.dubhe.anvilcraft.init.item.ModComponents;
 import dev.dubhe.anvilcraft.item.HyperdimensionTerminalItem;
@@ -10,10 +8,8 @@ import dev.dubhe.anvilcraft.recipe.multiblock.Multiblock4DRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockConversionRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockUtil;
-import java.util.Comparator;
-import java.util.List;
-import java.util.Objects;
-import java.util.UUID;
+import dev.dubhe.anvilcraft.recipe.sync.RecipesRecord;
+import dev.lanhuo.anvilautotree.craft.RecipeData;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.multiplayer.ClientLevel;
 import net.minecraft.client.player.LocalPlayer;
@@ -25,6 +21,11 @@ import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.phys.BlockHitResult;
 import net.minecraft.world.phys.HitResult;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.UUID;
 
 final class TerminalPickBlock {
     private static LocalPlayer awaitingStock;
@@ -78,7 +79,8 @@ final class TerminalPickBlock {
                 if (minecraft.player != player || minecraft.level != level || minecraft.screen != null || minecraft.gameMode == null) {
                     return;
                 }
-                if (error != null || snapshot == null || !snapshot.complete() || snapshot.items().stream().anyMatch(stack -> ItemStack.isSameItemSameComponents(stack, target))
+                if (error != null || snapshot == null || !snapshot.complete()
+                    || snapshot.items().stream().anyMatch(stack -> ItemStack.isSameItemSameComponents(stack, target))
                     || player.getInventory().findSlotMatchingItem(target) >= 0) {
                     minecraft.gameMode.handlePickItemFromBlock(hit.getBlockPos(), false);
                 } else if (AutoCraftClient.canStartPickBlock()) {

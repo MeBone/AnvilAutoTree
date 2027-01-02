@@ -1,14 +1,13 @@
 package dev.lanhuo.anvilautotree.compat;
 
-import java.util.function.Supplier;
-import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockRecipe;
+import dev.dubhe.anvilcraft.integration.jei.category.FrostSmithingCategory;
 import dev.dubhe.anvilcraft.recipe.multiblock.Multiblock4DRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockConversionRecipe;
-import dev.lanhuo.anvilautotree.client.AutoCraftClient;
-import dev.lanhuo.anvilautotree.craft.SmithingWork;
-import dev.lanhuo.anvilautotree.craft.RecipePreference;
-import dev.dubhe.anvilcraft.integration.jei.category.FrostSmithingCategory;
+import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockRecipe;
 import dev.dubhe.anvilcraft.recipe.sync.RecipesRecord;
+import dev.lanhuo.anvilautotree.client.AutoCraftClient;
+import dev.lanhuo.anvilautotree.craft.RecipePreference;
+import dev.lanhuo.anvilautotree.craft.SmithingWork;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.gui.IRecipeLayoutDrawable;
 import mezz.jei.api.gui.builder.ITooltipBuilder;
@@ -26,6 +25,8 @@ import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.crafting.RecipeHolder;
+
+import java.util.function.Supplier;
 
 final class JeiAutoCraftButtons {
     private static final IDrawable PURPLE_PLUS = new IDrawable() {
@@ -114,7 +115,8 @@ final class JeiAutoCraftButtons {
             if (!input.isSimulate()) {
                 if (target.crate()!=null && layout.getRecipe() instanceof RecipeHolder<?> holder)
                     AutoCraftClient.plan(target.menu(),target.crate(),holder,player,null);
-                else target.transfer().startPlan(target.menu(), layout.getRecipe(), layout.getRecipeSlotsView(), player, net.minecraft.client.Minecraft.getInstance().hasShiftDown());
+                else target.transfer().startPlan(target.menu(), layout.getRecipe(), layout.getRecipeSlotsView(),
+                    player, Minecraft.getInstance().hasShiftDown());
                 if (runtime.get().getRecipesGui() instanceof Screen recipes && Minecraft.getInstance().screen == recipes) {
                     recipes.onClose();
                 }
@@ -150,7 +152,8 @@ final class JeiAutoCraftButtons {
         }
     }
 
-    private record DirectButton(RecipeHolder<?> recipe, Supplier<IJeiRuntime> runtime, IRecipeLayoutDrawable<?> layout) implements IIconButtonController {
+    private record DirectButton(RecipeHolder<?> recipe, Supplier<IJeiRuntime> runtime, IRecipeLayoutDrawable<?> layout)
+        implements IIconButtonController {
         @Override
         public void initState(IButtonState state) {
             state.setIcon(PURPLE_PLUS);
@@ -220,6 +223,7 @@ final class JeiAutoCraftButtons {
         }
     }
 
-    private record Target<R>(AbstractContainerMenu menu, StorageRecipeTransfer<AbstractContainerMenu, R> transfer,net.minecraft.core.BlockPos crate) {
+    private record Target<R>(AbstractContainerMenu menu, StorageRecipeTransfer<AbstractContainerMenu, R> transfer,
+                             net.minecraft.core.BlockPos crate) {
     }
 }

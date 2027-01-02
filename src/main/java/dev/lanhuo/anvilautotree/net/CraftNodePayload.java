@@ -1,15 +1,16 @@
 package dev.lanhuo.anvilautotree.net;
 
 import dev.lanhuo.anvilautotree.craft.CraftTreeNode;
-import java.util.ArrayList;
-import java.util.ArrayDeque;
-import java.util.List;
-import java.util.Optional;
-import net.minecraft.resources.Identifier;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 
 /**
  * 合成树的网络节点：以「父节点下标 + 自身数据」的扁平列表传输，客户端再还原成树。

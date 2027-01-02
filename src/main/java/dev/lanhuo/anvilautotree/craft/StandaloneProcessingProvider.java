@@ -10,13 +10,6 @@ import dev.dubhe.anvilcraft.recipe.anvil.wrap.BlockCrushRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.IMultiblockRecipe;
 import dev.dubhe.anvilcraft.recipe.sync.RecipesRecord;
 import dev.lanhuo.anvilautotree.api.ProcessingIntegration;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.WeakHashMap;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
@@ -30,6 +23,14 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.loot.providers.number.BinomialDistributionGenerator;
 import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.level.storage.loot.providers.number.NumberProvider;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /** Reads processing recipes that can be represented by a package of items without a golem. */
 public final class StandaloneProcessingProvider implements ProcessingIntegration.Provider {
@@ -127,7 +128,7 @@ public final class StandaloneProcessingProvider implements ProcessingIntegration
         var input = recipe.getFirstInputBlock();
         var result = recipe.getFirstResultBlock();
         if (input.requiresBlockEntity() || !input.getProperties().isEmpty()
-            || !(result.chance() instanceof net.minecraft.world.level.storage.loot.providers.number.ConstantValue chance)
+            || !(result.chance() instanceof ConstantValue chance)
             || chance.value() != 1.0F || result.nbt() != null && !result.nbt().isEmpty()) return null;
         var output = new ItemStack(result.state().getBlock());
         if (output.isEmpty()) return null;
@@ -162,6 +163,7 @@ public final class StandaloneProcessingProvider implements ProcessingIntegration
     private static Parts collision(AnvilCollisionCraftRecipe recipe) {
         var slots = new ArrayList<List<ItemStack>>();
         slots.add(blockOptions(recipe.anvil()));
+        if (recipe.hitBlock().requiresBlockEntity()) return null;
         slots.add(blockOptions(recipe.hitBlock()));
         if (slots.stream().anyMatch(List::isEmpty)) return null;
         ItemStack output;
@@ -171,7 +173,7 @@ public final class StandaloneProcessingProvider implements ProcessingIntegration
             if (recipe.transformBlocks().size() != 1 || !recipe.outputItems().isEmpty()) return null;
             var transform = recipe.transformBlocks().getFirst();
             var result = transform.outputBlock();
-            if (transform.maxCount() < 1 || !(result.chance() instanceof net.minecraft.world.level.storage.loot.providers.number.ConstantValue chance)
+            if (transform.maxCount() < 1 || !(result.chance() instanceof ConstantValue chance)
                 || chance.value() < 1 || result.nbt() != null && !result.nbt().isEmpty()) return null;
             slots.add(blockOptions(transform.inputBlock()));
             output = new ItemStack(result.state().getBlock());
@@ -207,7 +209,7 @@ public final class StandaloneProcessingProvider implements ProcessingIntegration
         if (count instanceof ConstantValue value) return Math.max(0, (int) value.value());
         if (count instanceof BinomialDistributionGenerator binomial
             && binomial.n() instanceof ConstantValue n
-            && binomial.p() instanceof net.minecraft.world.level.storage.loot.providers.number.ConstantValue p
+            && binomial.p() instanceof ConstantValue p
             && p.value() >= 1) return Math.max(0, (int) n.value());
         return 0;
     }

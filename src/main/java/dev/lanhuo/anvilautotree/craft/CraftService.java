@@ -1,45 +1,57 @@
 package dev.lanhuo.anvilautotree.craft;
 
 import dev.dubhe.anvilcraft.recipe.multiblock.IMultiblockRecipe;
-import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.StonecutterRecipe;
-import dev.lanhuo.anvilautotree.net.StorageKind;
+import dev.dubhe.anvilcraft.saved.storage.HyperdimensionStorage;
+import dev.lanhuo.anvilautotree.AnvilAutoTree;
+import dev.lanhuo.anvilautotree.api.CrateSources;
+import dev.lanhuo.anvilautotree.api.ProcessingIntegration;
 import dev.lanhuo.anvilautotree.net.CraftNodePayload;
 import dev.lanhuo.anvilautotree.net.CraftRequestPayload;
 import dev.lanhuo.anvilautotree.net.CraftResponsePayload;
-import dev.lanhuo.anvilautotree.storage.StorageLookup;
-import dev.lanhuo.anvilautotree.storage.CrateAccess;
-import dev.lanhuo.anvilautotree.api.CrateSources;
-import dev.lanhuo.anvilautotree.storage.StorageCraftingGrid;
+import dev.lanhuo.anvilautotree.net.StorageKind;
 import dev.lanhuo.anvilautotree.storage.CraftingOptions;
-import dev.lanhuo.anvilautotree.AnvilAutoTree;
-import dev.lanhuo.anvilautotree.AutoCraftConfig;
-import dev.lanhuo.anvilautotree.api.ProcessingIntegration;
-import dev.dubhe.anvilcraft.saved.storage.HyperdimensionStorage;
-import java.util.List;
-import java.util.Optional;
+import dev.lanhuo.anvilautotree.storage.CrateAccess;
+import dev.lanhuo.anvilautotree.storage.StorageCraftingGrid;
+import dev.lanhuo.anvilautotree.storage.StorageLookup;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.neoforged.neoforge.network.PacketDistributor;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.WeakHashMap;
 
 /**
  * 自动合成请求的服务端入口。
  */
 public final class CraftService {
+    // Client requests are sequenced for each connection. Previews never claim an order number.
+    private static final Map<ServerPlayer, Integer> LAST_CONFIRMATION = new WeakHashMap<>();
+
     private CraftService() {
     }
 
     public static void handle(ServerPlayer player, CraftRequestPayload payload) {
+        if (player.isRemoved() || !player.isAlive() || player.isSpectator()) return;
+        if (payload.execute()) {
+            var previous = LAST_CONFIRMATION.get(player);
+            // Subtract before comparison so the next ID after Integer.MAX_VALUE is accepted.
+            if (previous != null && payload.requestId() - previous <= 0) return;
+            LAST_CONFIRMATION.put(player, payload.requestId());
+        }
         if (dev.lanhuo.anvilautotree.net.RodOffer.ID.equals(payload.recipeId())) {
             RodRestock.handle(player, payload);
             return;
         }
         ServerLevel level = (ServerLevel) player.level();
         var sourcePos = payload.source().left().orElse(null);
-        if (player.isSpectator() || (payload.pickBlock() && player.hasInfiniteMaterials())) {
+        if (payload.pickBlock() && player.hasInfiniteMaterials()) {
             return;
         }
         var resolved = StorageLookup.resolve(player, payload.source());
@@ -48,12 +60,12 @@ public final class CraftService {
             return;
         }
         var storage = resolved.get();
-        StorageKind kind = StorageLookup.kindOf(player,sourcePos,storage);
+        StorageKind kind = StorageLookup.kindOf(player, sourcePos, storage);
         if (payload.execute() && !payload.storageId().orElseThrow().equals(storage.getId())) {
             fail(player, payload, "anvilautotree.error.storage_changed", kind);
             return;
         }
-        var crates = kind.isCrate() ? CrateAccess.open(player,sourcePos,storage) : null;
+        var crates = kind.isCrate() ? CrateAccess.open(player, sourcePos, storage) : null;
         java.util.function.BooleanSupplier craftingAvailable = () -> crates != null
             ? crates.unlocked() : storage.isCraftingUnlocked();
         if (!craftingAvailable.getAsBoolean()) {
@@ -77,7 +89,7 @@ public final class CraftService {
             fail(player, payload, "anvilautotree.error.batch_grid_unsupported", kind);
             return;
         }
-        StorageAccess stock = crates!=null ? crates : new ItemHandlerStorageAccess(storage.getItems(),
+        StorageAccess stock = crates != null ? crates : new ItemHandlerStorageAccess(storage.getItems(),
             kind == StorageKind.HYPERDIMENSION ? storage.getId() : null);
         boolean smithing = recipe != null && SmithingWork.supports(recipe.value());
         if (smithing && kind != StorageKind.HYPERDIMENSION) {
@@ -103,7 +115,7 @@ public final class CraftService {
         boolean useInventory = CraftingOptions.useInventory(payload);
         var provider = CrateSources.provider(sourcePos);
         StorageAccess access = useInventory ? new InventoryAwareStorageAccess(stock, player,
-            slot -> provider==null || provider.mayUse(player.getInventory(),slot)) : stock;
+            slot -> provider == null || provider.mayUse(player.getInventory(), slot)) : stock;
         StructurePacking packing = null;
         CraftPlan plan;
         if (structureRecipe) {
@@ -123,7 +135,8 @@ public final class CraftService {
                 fail(player, payload, "anvilautotree.error.structure_unpackable", kind);
                 return;
             } catch (StructurePacking.TooManyMaterials exception) {
-                fail(player, payload, !options.toStorage() ? "anvilautotree.error.structure_inventory_size" : "anvilautotree.error.structure_size", kind);
+                fail(player, payload, !options.toStorage()
+                    ? "anvilautotree.error.structure_inventory_size" : "anvilautotree.error.structure_size", kind);
                 return;
             } catch (ReflectiveOperationException | RuntimeException exception) {
                 fail(player, payload, "anvilautotree.error.structure_grid", kind);
@@ -135,7 +148,8 @@ public final class CraftService {
             plan = CraftPlanner.manualProcessing(level, access, recipe.id().identifier(), payload.quantity(), payload.preferences());
         } else {
             var selection = CraftPlanner.selectForPlayer(level, access, recipe, payload.quantity(),
-                payload.pickBlock() || payload.quantity() > 1 || RecipePreference.supportsDirectCraft(recipe.value()), payload.preferences());
+                payload.pickBlock() || payload.quantity() > 1
+                    || RecipePreference.supportsDirectCraft(recipe.value()), payload.preferences());
             plan = selection.plan();
             recipe = selection.recipe();
         }
@@ -190,16 +204,19 @@ public final class CraftService {
         }
         StructurePacking structure = processBoxes ? null : packing;
         CraftPlan finalizedPlan = plan;
-        var job=new CraftJob(player, access, plan.steps(), kind, payload.requestId(), payload.quantity(), payload.pickBlock(),
+        var job = new CraftJob(player, access, plan.steps(), kind, payload.requestId(), payload.quantity(), payload.pickBlock(),
             structure == null && !fillIngredients ? null : () -> {
                 if (StorageLookup.resolve(player, payload.source()).filter(current -> current == storage).isEmpty()) {
                     return Component.translatable("anvilautotree.error.storage_changed");
                 }
                 return fillIngredients
-                    ? fillGridIngredients(player, sourcePos, finalizedPlan, gridRecipe, access, gridRecipe.value() instanceof StonecutterRecipe)
+                    ? fillGridIngredients(player, sourcePos, finalizedPlan, gridRecipe, access,
+                        gridRecipe.value() instanceof StonecutterRecipe)
                     : structure.finish(player, sourcePos, access);
-            }, payload.toGrid() ? (output, count) -> placeInGrid(player, payload, output, count, false) : null, fillIngredients, !options.toStorage());
-        job.guardSource(() -> craftingAvailable.getAsBoolean() && (crates == null || crates.current())
+            }, payload.toGrid() ? (output, count) -> placeInGrid(player, payload, output, count, false) : null,
+                fillIngredients, !options.toStorage());
+        job.guardSource(() -> player.isAlive() && !player.isSpectator()
+            && craftingAvailable.getAsBoolean() && (crates == null || crates.current())
             && StorageLookup.resolve(player, payload.source()).filter(current -> current == storage).isPresent());
         CraftJobManager.submit(job);
         PacketDistributor.sendToPlayer(player, CraftResponsePayload.accepted(payload.requestId()));

@@ -1,0 +1,29 @@
+{
+  "type": "anvilcraft:anvil_collision",
+  "anvil": {
+    "blocks": "anvilcraft:transcendence_anvil"
+  },
+  "consume": false,
+  "hitBlock": {
+    "blocks": "anvilcraft:resentful_amber_block",
+    "nbts": [
+      {
+        "entity": {
+          "type": "minecraft:pig"
+        }
+      }
+    ]
+  },
+  "output_items": [
+    {
+      "count": {
+        "type": "minecraft:binomial",
+        "n": 1,
+        "p": 1.0
+      },
+      "id": "anvilautotree:transcendent_pig"
+    }
+  ],
+  "speed": 256,
+  "transform_blocks": []
+}

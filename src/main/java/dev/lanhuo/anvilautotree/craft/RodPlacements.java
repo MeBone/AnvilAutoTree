@@ -5,16 +5,17 @@ import dev.dubhe.anvilcraft.block.placement.CompositeBlockPlacement;
 import dev.dubhe.anvilcraft.building.BlueprintMultiblocks;
 import dev.dubhe.anvilcraft.building.BuildingPlan;
 import dev.dubhe.anvilcraft.building.BuildingRodService;
-import java.lang.reflect.Method;
 import it.unimi.dsi.fastutil.longs.LongOpenHashSet;
-import java.lang.reflect.Field;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.block.AbstractCauldronBlock;
 import net.minecraft.world.level.block.state.BlockState;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 /** Counts physical placements only. No block entity, inventory or entity data is replayed. */
 public record RodPlacements(ItemStack target, Map<StackKey, Integer> requirements) {

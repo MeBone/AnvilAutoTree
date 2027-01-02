@@ -7,12 +7,6 @@ import dev.lanhuo.anvilautotree.craft.RecipeData;
 import dev.lanhuo.anvilautotree.craft.RecipePreference;
 import dev.lanhuo.anvilautotree.craft.StackKey;
 import dev.lanhuo.anvilautotree.net.CraftNodePayload;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
@@ -22,11 +16,17 @@ import net.minecraft.world.item.crafting.StonecutterRecipe;
 import net.minecraft.world.level.Level;
 import net.neoforged.neoforge.fluids.FluidStack;
 
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 /** One tab per editable output or ingredient group on the clicked edge. */
 final class RecipeChoices {
     enum Kind { CRAFTING, CUTTING, PROCESSING, INGREDIENT, AUTOMATIC, CANCEL }
 
-    record Choice(String key, Identifier id, Kind kind, Component label, List<ItemStack> items,
+    record Choice(String key, Identifier id, Kind kind, Component label, List<List<ItemStack>> inputs,
                   ItemStack output, Component fluid, boolean current, boolean selected) {
         static Choice control(String key, Identifier id, String label) {
             return new Choice(key, id, id == null ? Kind.AUTOMATIC : Kind.CANCEL,
@@ -52,7 +52,7 @@ final class RecipeChoices {
 
     private final Level level;
     private final RecipeMap recipes;
-    private final Map<String, Identifier> preferences = AutoCraftClientConfig.recipePreferences();
+    private final Map<String, Identifier> preferences = AutoCraftClient.RECIPES.choices();
     private final List<Page> pages = new ArrayList<>();
 
     private RecipeChoices(Level level) {
@@ -93,17 +93,17 @@ final class RecipeChoices {
             var recipe = holder.value();
             var result = RecipeData.result(recipe, level);
             var id = holder.id().identifier();
-            var inputs = RecipeData.ingredients(recipe).stream().flatMap(Optional::stream)
-                .map(ingredient -> RecipePreference.representative(RecipeData.options(ingredient, level))).toList();
+            var inputs = RecipeData.ingredients(recipe).stream()
+                .map(slot -> slot.map(ingredient -> RecipeData.options(ingredient, level)).orElse(List.of())).toList();
             boolean cut = recipe instanceof StonecutterRecipe;
             matches.put(id, new Choice(key, id, cut ? Kind.CUTTING : Kind.CRAFTING,
-                text(cut ? "cutting" : "crafting"), merge(inputs), result, null, id.equals(active), id.equals(selected)));
+                text(cut ? "cutting" : "crafting"), displaySlots(id, inputs), result, null, id.equals(active), id.equals(selected)));
         }
         for (var route : ProcessingIntegration.alternatives(level, target)) {
             if (!ItemStack.isSameItemSameComponents(route.output(), target)) continue;
             var id = route.id();
             matches.putIfAbsent(id, new Choice(key, id, Kind.PROCESSING, RecipeData.processName(level, id),
-                merge(route.inputs()), route.output(), fluid(id), id.equals(active), id.equals(selected)));
+                displaySlots(id, route.slots()), route.output(), fluid(id), id.equals(active), id.equals(selected)));
         }
         boolean cancellable = active != null || node.crafts() > 0;
         if (selected == null && matches.size() < 2 && !(primary && cancellable)) return;
@@ -147,18 +147,37 @@ final class RecipeChoices {
         var selected = RecipePreference.preferred(preferences, id, slots);
         var entries = new ArrayList<Choice>();
         options.forEach((item, stack) -> entries.add(new Choice(key, item, Kind.INGREDIENT, stack.getHoverName(),
-            List.of(stack), ItemStack.EMPTY, null, item.equals(active), item.equals(selected))));
+            List.of(List.of(stack)), ItemStack.EMPTY, null, item.equals(active), item.equals(selected))));
         entries.add(Choice.control(key, null, "automatic"));
         var title = slots.size() == 1 ? text("slot", parent.stack().getHoverName(), slots.getFirst() + 1)
             : text("group", parent.stack().getHoverName(), slots.size());
         pages.add(new Page(child.stack(), title, keys, entries, options.size()));
     }
 
-    // Only the display stacks are combined. The recipe, its slots and its ID stay distinct.
-    private static List<ItemStack> merge(List<ItemStack> inputs) {
-        var counts = new LinkedHashMap<StackKey, Integer>();
-        for (var item : inputs) if (!item.isEmpty()) counts.merge(StackKey.of(item), item.getCount(), Integer::sum);
-        return counts.entrySet().stream().map(e -> e.getKey().proto().copyWithCount(e.getValue())).toList();
+    // Merge repeated slots only when they accept the same alternatives. A fixed diamond and
+    // a tag containing diamonds are separate requirements even if their first icons coincide.
+    private List<List<ItemStack>> displaySlots(Identifier id, List<List<ItemStack>> slots) {
+        var groups = new LinkedHashMap<List<StackKey>, List<ItemStack>>();
+        for (int i = 0; i < slots.size(); i++) {
+            var pin = preferences.get(RecipePreference.ingredient(id, i));
+            var options = new LinkedHashMap<StackKey, ItemStack>();
+            for (var stack : slots.get(i)) {
+                if (stack.isEmpty()) continue;
+                options.putIfAbsent(StackKey.of(stack), stack);
+                if (pin != null && pin.equals(RecipePreference.item(stack))) {
+                    options.clear();
+                    options.put(StackKey.of(stack), stack);
+                    break;
+                }
+            }
+            if (options.isEmpty()) continue;
+            var key = List.copyOf(options.keySet());
+            var displayed = groups.get(key);
+            if (displayed == null) groups.put(key, options.values().stream().map(ItemStack::copy).toList());
+            else for (int index = 0; index < key.size(); index++)
+                displayed.get(index).grow(options.get(key.get(index)).getCount());
+        }
+        return List.copyOf(groups.values());
     }
 
     private Component fluid(Identifier id) {

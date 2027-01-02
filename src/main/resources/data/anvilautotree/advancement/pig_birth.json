@@ -1,0 +1,26 @@
+{
+  "parent": "anvilcraft:anvilcraft/root",
+  "criteria": {
+    "pig_birth": {
+      "trigger": "minecraft:recipe_crafted",
+      "conditions": {
+        "recipe_id": "anvilautotree:anvil_collision/transcendence_anvil_and_resentful_amber_block_256"
+      }
+    }
+  },
+  "display": {
+    "description": {
+      "translate": "advancements.anvilautotree.pig_birth.description"
+    },
+    "frame": "task",
+    "hidden": true,
+    "icon": {
+      "id": "anvilautotree:transcendent_pig"
+    },
+    "show_toast": true,
+    "announce_to_chat": false,
+    "title": {
+      "translate": "advancements.anvilautotree.pig_birth.title"
+    }
+  }
+}

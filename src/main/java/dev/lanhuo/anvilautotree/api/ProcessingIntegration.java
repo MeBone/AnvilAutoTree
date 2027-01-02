@@ -3,17 +3,18 @@ package dev.lanhuo.anvilautotree.api;
 import dev.dubhe.anvilcraft.saved.storage.HyperdimensionStorage;
 import dev.lanhuo.anvilautotree.craft.RecipePreference;
 import dev.lanhuo.anvilautotree.net.CraftRequestPayload;
-import java.util.List;
-import java.util.Objects;
-import java.util.concurrent.CopyOnWriteArrayList;
-import java.util.Optional;
-import java.util.Comparator;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.level.Level;
+
+import java.util.Comparator;
+import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.concurrent.CopyOnWriteArrayList;
 
 /** Optional server-authoritative processing providers. AutoTree runs with none installed. */
 public final class ProcessingIntegration {
@@ -28,7 +29,8 @@ public final class ProcessingIntegration {
         }
         /** Stable representative items for compact client-side recipe-choice rows. */
         public List<ItemStack> inputs() {
-            return slots.stream().filter(options -> !options.isEmpty()).map(options -> RecipePreference.representative(options).copy()).toList();
+            return slots.stream().filter(options -> !options.isEmpty())
+                .map(options -> RecipePreference.representative(options).copy()).toList();
         }
     }
     public interface Provider {
