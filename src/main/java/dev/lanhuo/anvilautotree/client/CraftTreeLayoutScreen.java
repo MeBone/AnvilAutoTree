@@ -2,7 +2,6 @@ package dev.lanhuo.anvilautotree.client;
 
 import dev.lanhuo.anvilautotree.net.CraftNodePayload;
 import dev.lanhuo.anvilautotree.net.StorageKind;
-import java.util.List;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -11,6 +10,8 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.Items;
 import org.lwjgl.glfw.GLFW;
+
+import java.util.List;
 
 final class CraftTreeLayoutScreen extends Screen {
     private static final ResourceLocation TERMINAL = ResourceLocation.fromNamespaceAndPath(

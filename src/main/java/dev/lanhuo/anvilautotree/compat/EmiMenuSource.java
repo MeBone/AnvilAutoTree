@@ -1,12 +1,13 @@
 package dev.lanhuo.anvilautotree.compat;
 
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import dev.lanhuo.anvilautotree.api.CrateSources;
-import java.util.Optional;
+import net.minecraft.client.Minecraft;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.inventory.AbstractContainerMenu;
-import net.minecraft.client.Minecraft;
+
+import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.Optional;
 
 /** Storage menu lookup that remains independent of either recipe viewer's API. */
 final class EmiMenuSource {

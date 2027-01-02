@@ -1,20 +1,21 @@
 package dev.lanhuo.anvilautotree.craft;
 
+import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import dev.lanhuo.anvilautotree.net.CraftResponsePayload;
 import dev.lanhuo.anvilautotree.net.StorageKind;
-import dev.lanhuo.anvilautotree.AnvilAutoTree;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiPredicate;
 import java.util.function.Supplier;
-import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
-import net.minecraft.network.protocol.game.ClientboundSetCarriedItemPacket;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
-import net.neoforged.neoforge.common.util.FakePlayer;
-import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * 一个正在执行的后台合成作业。
@@ -43,12 +44,14 @@ public final class CraftJob {
     private Component failure;
     private final List<SmithingWork.Guard> smithingGuards;
 
-    public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind, int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
+    public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind,
+                    int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
                     BiPredicate<ItemStack, Integer> gridDelivery, boolean fillIngredients) {
         this(player, storage, steps, kind, requestId, quantity, pickBlock, packing, gridDelivery, fillIngredients, false);
     }
 
-    public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind, int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
+    public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind,
+                    int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
                     BiPredicate<ItemStack, Integer> gridDelivery, boolean fillIngredients, boolean toInventory) {
         this.toInventory = toInventory;
         this.player = player;
@@ -67,13 +70,13 @@ public final class CraftJob {
     private java.util.function.BooleanSupplier validateSource;
 
     CraftJob guardSource(java.util.function.BooleanSupplier check) {
-        validateSource=check;
+        validateSource = check;
         return this;
     }
 
     public long tick(long budget) {
-        if (validateSource!=null && !validateSource.getAsBoolean()) {
-            failure=Component.translatable("anvilautotree.error.storage_changed");
+        if (validateSource != null && !validateSource.getAsBoolean()) {
+            failure = Component.translatable("anvilautotree.error.storage_changed");
             abort();
             return 0;
         }

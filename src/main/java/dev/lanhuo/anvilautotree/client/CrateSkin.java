@@ -1,13 +1,14 @@
 package dev.lanhuo.anvilautotree.client;
 
-import java.util.EnumMap;
-import java.util.Map;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.EnumMap;
+import java.util.Map;
 
 /** Optional GUI sprites. All dimensions and slicing are controlled by the resource pack. */
 final class CrateSkin {

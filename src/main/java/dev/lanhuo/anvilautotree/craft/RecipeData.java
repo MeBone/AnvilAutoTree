@@ -1,14 +1,15 @@
 package dev.lanhuo.anvilautotree.craft;
 
-import java.util.List;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.network.chat.Component;
 import net.minecraft.core.registries.BuiltInRegistries;
-import java.util.Optional;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.Ingredient;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.level.Level;
+
+import java.util.List;
+import java.util.Optional;
 
 public final class RecipeData {
     private RecipeData() {}

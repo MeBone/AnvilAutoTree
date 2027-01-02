@@ -3,15 +3,20 @@ package dev.lanhuo.anvilautotree.storage;
 import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
 import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.LargeCrateStorage;
-import dev.lanhuo.anvilautotree.net.StorageKind;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import dev.lanhuo.anvilautotree.net.CraftRequestPayload;
+import dev.lanhuo.anvilautotree.net.StorageKind;
 import net.minecraft.server.level.ServerPlayer;
 
 /** Authoritative per-order options, resolved after storage access checks. */
 public record CraftingOptions(boolean toStorage) {
     public static final String INVENTORY_KEY = "option/use_player_inventory";
     public static final String ENABLED = "anvilautotree:enabled";
+
+    // Server snapshot used by a golem when the final delivery outlives the screen.
+    public static final String OUTPUT_KEY = "option/output_storage";
+    public static final String STORAGE = "anvilautotree:storage";
+    public static final String PLAYER = "anvilautotree:player";
 
     public static boolean useInventory(CraftRequestPayload request) {
         var selected = request.preferences().get(INVENTORY_KEY);

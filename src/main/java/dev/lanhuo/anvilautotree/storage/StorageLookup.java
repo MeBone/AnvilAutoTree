@@ -2,19 +2,23 @@ package dev.lanhuo.anvilautotree.storage;
 
 import com.mojang.datafixers.util.Either;
 import dev.dubhe.anvilcraft.block.entity.storage.StorageBlockEntity;
-import dev.dubhe.anvilcraft.saved.storage.LargeCrateStorage;
-import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
-import dev.lanhuo.anvilautotree.api.CrateSources;
-import net.minecraft.core.registries.BuiltInRegistries;
-import dev.lanhuo.anvilautotree.net.StorageKind;
-import dev.dubhe.anvilcraft.rpc.StorageServerStub;
 import dev.dubhe.anvilcraft.item.HyperdimensionTerminalItem;
 import dev.dubhe.anvilcraft.item.TerminalItem;
+import dev.dubhe.anvilcraft.rpc.StorageServerStub;
 import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
+import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.HyperdimensionStorage;
+import dev.dubhe.anvilcraft.saved.storage.LargeCrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.ShulkerContainerStorage;
 import dev.dubhe.anvilcraft.saved.storage.Storages;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
+import dev.lanhuo.anvilautotree.api.CrateSources;
+import dev.lanhuo.anvilautotree.net.StorageKind;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.HolderLookup;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.server.level.ServerPlayer;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Member;
@@ -26,9 +30,6 @@ import java.util.Arrays;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import net.minecraft.core.BlockPos;
-import net.minecraft.core.HolderLookup;
-import net.minecraft.server.level.ServerPlayer;
 
 public final class StorageLookup {
     private StorageLookup() {
@@ -59,11 +60,11 @@ public final class StorageLookup {
             }
         }
 
-        var provider=CrateSources.provider(sourcePos);
-        if (provider!=null) {
+        var provider = CrateSources.provider(sourcePos);
+        if (provider != null) {
             if (player.isSpectator() || !player.isAlive()) return Optional.empty();
             var crate = provider.resolve(player, sourcePos.asLong());
-            if (crate==null || !CrateSources.isCrate(crate) || crate.getId()==null) return Optional.empty();
+            if (crate == null || !CrateSources.isCrate(crate) || crate.getId() == null) return Optional.empty();
             return Storages.get().get(crate.getId()).filter(storage -> kindOf(storage).map(StorageKind::isCrate).orElse(false));
         }
         if (player.level().hasChunkAt(sourcePos) && player.canInteractWithBlock(sourcePos, 4.0)
@@ -86,11 +87,11 @@ public final class StorageLookup {
     }
 
     public static StorageKind kindOf(ServerPlayer player, BlockPos pos, BaseStorage<?> storage) {
-        var kind=kindOf(storage).orElseThrow();
-        if (!kind.isCrate() || pos==null || kind==StorageKind.ADDON_CRATE) return kind;
-        if (CrateSources.provider(pos)!=null) return StorageKind.ADDON_CRATE;
+        var kind = kindOf(storage).orElseThrow();
+        if (!kind.isCrate() || pos == null || kind == StorageKind.ADDON_CRATE) return kind;
+        if (CrateSources.provider(pos) != null) return StorageKind.ADDON_CRATE;
         if (player.level().hasChunkAt(pos)) {
-            var block=player.level().getBlockState(pos).getBlock();
+            var block = player.level().getBlockState(pos).getBlock();
             if (!BuiltInRegistries.BLOCK.getKey(block).getNamespace().equals("anvilcraft")) return StorageKind.ADDON_CRATE;
         }
         return kind;
@@ -100,9 +101,9 @@ public final class StorageLookup {
         return switch (storage) {
             case HyperdimensionStorage ignored -> Optional.of(StorageKind.HYPERDIMENSION);
             case ShulkerContainerStorage ignored -> Optional.of(StorageKind.SHULKER);
-            case LargeCrateStorage crate -> Optional.of(crate.getClass()==LargeCrateStorage.class
+            case LargeCrateStorage crate -> Optional.of(crate.getClass() == LargeCrateStorage.class
                 ? StorageKind.LARGE_CRATE : StorageKind.ADDON_CRATE);
-            case CrateStorage crate -> Optional.of(crate.getClass()==CrateStorage.class
+            case CrateStorage crate -> Optional.of(crate.getClass() == CrateStorage.class
                 ? StorageKind.CRATE : StorageKind.ADDON_CRATE);
             // Any third-party BaseStorage registered through AnvilCraft's IStorageType
             // API can use the generic addon-crate workflow and its single-store fallback.

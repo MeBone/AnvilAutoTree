@@ -1,7 +1,6 @@
 package dev.lanhuo.anvilautotree.item;
 
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
-import java.util.List;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.world.InteractionHand;
@@ -13,6 +12,8 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.item.context.UseOnContext;
 import net.minecraft.world.level.Level;
+
+import java.util.List;
 
 /** A recipe-path-labelled container produced only by AutoTree packaging. */
 public final class ProcessBoxItem extends Item {

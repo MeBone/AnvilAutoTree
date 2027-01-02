@@ -17,12 +17,10 @@ import org.lwjgl.glfw.GLFW;
 /**
  * 客户端事件：tick 驱动，以及合成树侧边栏的绘制与输入拦截。
  *
- * <p>重放 JEI 转移需要逐 tick 轮询，因为存储快照是异步分页拉取的。</p>
- *
  * <p>侧边栏不再替换当前界面，而是挂在 {@link ScreenEvent.Render.Post} 上叠加绘制；输入事件在
  * {@code Pre} 阶段判断命中面板后取消，避免点击穿透到 JEI 配方界面或终端容器界面。</p>
  */
-@EventBusSubscriber(modid = AnvilAutoTree.MOD_ID, bus = EventBusSubscriber.Bus.GAME, value = Dist.CLIENT)
+@EventBusSubscriber(modid = AnvilAutoTree.MOD_ID, value = Dist.CLIENT)
 public final class AutoCraftClientEvents {
     private AutoCraftClientEvents() {
     }

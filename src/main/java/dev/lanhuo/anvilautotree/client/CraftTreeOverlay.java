@@ -2,13 +2,6 @@ package dev.lanhuo.anvilautotree.client;
 
 import dev.lanhuo.anvilautotree.net.CraftNodePayload;
 import dev.lanhuo.anvilautotree.net.StorageKind;
-import java.util.ArrayList;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Optional;
-import java.util.function.Consumer;
-import java.util.function.IntConsumer;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
@@ -23,6 +16,14 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.fml.ModList;
 import org.lwjgl.glfw.GLFW;
+
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 
 /**
  * 悬浮在任意界面之上的合成树侧边栏。
@@ -41,6 +42,7 @@ public final class CraftTreeOverlay {
     private static final int HEADER = 30;
     private static final int FOOTER_GAP = 3;
     private static final int QUANTITY_WIDTH = 36;
+    private static final int SWITCH_AREA_WIDTH = 28;
     private static final int BUTTON_HEIGHT = 18;
     private static final int FOOTER = BUTTON_HEIGHT * 2 + FOOTER_GAP + PADDING;
     private static final int CLOSE_WIDTH = 18;
@@ -92,7 +94,8 @@ public final class CraftTreeOverlay {
         "anvilautotree.gui.title.crate", 0xFFCFB595, 0xFFD8AD77, 0xFFF1D3AA, 0xFF8A603B, 0xFFAD9478, 0xFFE9C18C
     );
     private static final Theme SMALL_CRATE = new Theme(
-        "anvilautotree.gui.title.small_crate", CRATE.frame(), CRATE.header(), CRATE.headerLight(), CRATE.headerDark(), CRATE.viewport(), CRATE.hover()
+        "anvilautotree.gui.title.small_crate", CRATE.frame(), CRATE.header(),
+            CRATE.headerLight(), CRATE.headerDark(), CRATE.viewport(), CRATE.hover()
     );
     private static final Theme ADDON_CRATE = new Theme(
         "anvilautotree.gui.title.addon_crate", 0xFFACC5C2, 0xFF85C4BD, 0xFFC0E6DF, 0xFF416C6B, 0xFF91A9A8, 0xFFA5DCD3
@@ -110,7 +113,7 @@ public final class CraftTreeOverlay {
 
     void setSourceIcon(ItemStack icon, net.minecraft.world.inventory.AbstractContainerMenu menu, boolean rod) {
         sourceIcon = icon;
-        crateSkin = !rod && storageKind == StorageKind.ADDON_CRATE ? CraftTreeIcons.skin(menu,icon) : null;
+        crateSkin = !rod && storageKind == StorageKind.ADDON_CRATE ? CraftTreeIcons.skin(menu, icon) : null;
     }
 
     private boolean rodOrder;
@@ -221,6 +224,8 @@ public final class CraftTreeOverlay {
     ) {
         structurePacking = false;
         processing = false;
+        golemAvailable = false;
+        golemDelegation = false;
         smithing = false;
         pickBlock = false;
         rodOrder = false;
@@ -864,7 +869,7 @@ public final class CraftTreeOverlay {
         CraftNodePayload node = nodes.get(hovered);
         List<Component> lines = new ArrayList<>();
         lines.add(node.stack().getHoverName());
-        if (AutoCraftClientConfig.recipeCancelled(node.stack()))
+        if (AutoCraftClient.RECIPES.cancelled(node.stack()))
             lines.add(Component.translatable("anvilautotree.alternatives.cancelled").copy()
                 .withStyle(net.minecraft.ChatFormatting.GOLD));
         if (processingNode(node)) {
@@ -897,7 +902,7 @@ public final class CraftTreeOverlay {
         if (node >= 0) {
             // A shared batch may have no additional input branch here.
             var selected = nodes.get(node);
-            if (AutoCraftClientConfig.recipeCancelled(selected.stack())
+            if (AutoCraftClient.RECIPES.cancelled(selected.stack())
                     || !children.containsKey(node) && selected.crafts() > 0 && selected.recipeId().isPresent()) {
                 recipeChoices = RecipeChoicesWindow.openOutput(selected);
                 return recipeChoices != null;
@@ -1016,19 +1021,17 @@ public final class CraftTreeOverlay {
         renderLegend(graphics, font, footer.legend());
         renderInventoryOption(graphics, font, mouseX, mouseY);
         Rect2i quantityLabel = footer.quantityLabel();
-        graphics.drawString(font, fitLabel(font, Component.translatable(rodOrder ? "anvilautotree.rod.gap" : "anvilautotree.gui.order_quantity"),
+        graphics.drawString(font, fitLabel(font,
+            Component.translatable(rodOrder ? "anvilautotree.rod.gap" : "anvilautotree.gui.order_quantity"),
             quantityLabel.getWidth()), quantityLabel.getX(), quantityLabel.getY() + 5, INK, false);
         Component actionLabel = rodOrder ? Component.translatable("anvilautotree.rod.confirm")
-            : processing && golemAvailable ? Component.translatable("anvilautotree.gui.process_delegate",
-                Component.translatable(golemDelegation ? "anvilautotree.gui.enabled" : "anvilautotree.gui.disabled"))
-            : processing ? Component.translatable("anvilautotree.gui.process_manual")
+            : processing ? Component.translatable(golemAvailable && golemDelegation
+                ? "anvilautotree.gui.process_delegate" : "anvilautotree.gui.process_manual")
             : Component.translatable(structurePacking ? "anvilautotree.gui.structure_pack" : "anvilautotree.gui.confirm");
-        renderButton(graphics, font, actionLabel, footer.confirm(), mouseX, mouseY,
-            !layoutPreview && confirmEnabled && validQuantityInput && !busy,
-            processing && golemAvailable && golemDelegation, 0);
+        renderActionButton(graphics, font, actionLabel, mouseX, mouseY);
         if (rodOrder) {
             Rect2i box = footer.quantity();
-            drawCenteredLabel(graphics,font,Component.literal(Long.toString(rodGap)),box.getX(),box.getY()+5,box.getWidth(),INK);
+            drawCenteredLabel(graphics, font, Component.literal(Long.toString(rodGap)), box.getX(), box.getY() + 5, box.getWidth(), INK);
         } else quantityInput.render(graphics, mouseX, mouseY, 0);
         renderButton(graphics, font, onlyMissing ? "anvilautotree.gui.filter_all" : "anvilautotree.gui.filter_only",
             footer.filter(), mouseX, mouseY, !layoutPreview, onlyMissing, 1);
@@ -1036,8 +1039,12 @@ public final class CraftTreeOverlay {
             2);
         if (recipeChoices != null) return;
         if (!layoutPreview && inRect(mouseX, mouseY, inventoryOptionsBounds())) {
-            graphics.renderTooltip(font, Component.translatable(processing
+            graphics.renderTooltip(font, Component.translatable(processing && !inventoryAllowed
                 ? "anvilautotree.gui.process_stock" : "anvilautotree.gui.inventory_hint"), mouseX, mouseY);
+        } else if (!layoutPreview && footer.processSwitch() != null && inRect(mouseX, mouseY, footer.processSwitch())) {
+            graphics.renderTooltip(font, Component.translatable("anvilautotree.gui.process_toggle_hint",
+                Component.translatable(golemDelegation ? "anvilautotree.gui.process_manual"
+                    : "anvilautotree.gui.process_delegate")), mouseX, mouseY);
         } else if (!layoutPreview && inRect(mouseX, mouseY, footer.quantity())) {
             if (rodOrder) {
                 graphics.renderTooltip(font, Component.translatable("anvilautotree.rod.hint"), mouseX, mouseY);
@@ -1065,34 +1072,45 @@ public final class CraftTreeOverlay {
                     Component.translatable("anvilautotree.gui.batch_grid_hint")), Optional.empty(), mouseX, mouseY);
                 return;
             }
-            if (processing && golemAvailable) {
-                graphics.renderTooltip(font, List.of(
-                    Component.translatable("anvilautotree.gui.process_toggle_hint"),
-                    Component.translatable("anvilautotree.gui.process_hint")), Optional.empty(), mouseX, mouseY);
+            if (processing && !rodOrder) {
+                graphics.renderTooltip(font, Component.translatable("anvilautotree.gui.process_hint", actionLabel),
+                    mouseX, mouseY);
                 return;
             }
             graphics.renderTooltip(font, Component.translatable(
                 structurePacking
-                    ? (pickBlock || storageKind.isCrate() ? "anvilautotree.gui.structure_inventory_hint" : "anvilautotree.gui.structure_pack_hint")
+                    ? (pickBlock || storageKind.isCrate()
+                        ? "anvilautotree.gui.structure_inventory_hint" : "anvilautotree.gui.structure_pack_hint")
                     : (rodOrder ? "anvilautotree.rod.hint" : pickBlock ? "anvilautotree.gui.pick_hint"
-                        : processing ? "anvilautotree.gui.process_hint"
                         : smithing || quantity > 1 ? "anvilautotree.gui.batch_hint" : "anvilautotree.gui.confirm_hint")), mouseX, mouseY);
         }
+    }
+
+    private void renderActionButton(GuiGraphics graphics, Font font, Component label, int mouseX, int mouseY) {
+        Rect2i bounds = footer.confirm();
+        Rect2i toggle = footer.processSwitch();
+        boolean canSubmit = !layoutPreview && !busy && confirmEnabled && validQuantityInput;
+        // A failed worker preview disables the label, but the inset switch must still work.
+        boolean canSwitch = toggle != null && !layoutPreview && !busy;
+        boolean hoverSwitch = canSwitch && inRect(mouseX, mouseY, toggle);
+        renderButtonFrame(graphics, bounds, mouseX, mouseY, canSubmit || hoverSwitch, false, 0);
+        int labelWidth = bounds.getWidth() - (toggle == null ? 0 : toggle.getWidth());
+        drawCenteredLabel(graphics, font, label, bounds.getX(), bounds.getY() + 5, labelWidth, canSubmit ? INK : DARK_EDGE);
+        if (toggle != null) renderSwitch(graphics, bounds, canSwitch, golemDelegation);
     }
 
     private void renderInventoryOption(GuiGraphics graphics, Font font, int mouseX, int mouseY) {
         Rect2i bounds = footer.inventory();
         boolean enabled = inventoryAllowed && !layoutPreview && !busy;
         boolean selected = inventoryAllowed && AutoCraftClientConfig.useInventory();
-        boolean hovered = enabled && inRect(mouseX, mouseY, bounds);
-        if (crateSkin != null) {
-            crateSkin.button(graphics, bounds, enabled, hovered, false);
-        } else if (windowChrome != null) {
-            windowChrome.renderButton(3, graphics, enabled, hovered, false);
-        } else {
-            bevel(graphics, bounds.getX(), bounds.getY(), bounds.getWidth(), bounds.getHeight(),
-                !enabled ? 0xFFB7B7B7 : hovered ? theme.hover() : SILVER, LIGHT_EDGE, DARK_EDGE);
-        }
+        renderButtonFrame(graphics, bounds, mouseX, mouseY, enabled, false, 3);
+        renderSwitch(graphics, bounds, enabled, selected);
+        graphics.drawString(font, fitLabel(font, Component.translatable("anvilautotree.gui.inventory_source"),
+            bounds.getWidth() - SWITCH_AREA_WIDTH - 5), bounds.getX() + 5, bounds.getY() + 5,
+            inventoryAllowed ? INK : DARK_EDGE, false);
+    }
+
+    private static void renderSwitch(GuiGraphics graphics, Rect2i bounds, boolean enabled, boolean selected) {
         int switchX = bounds.getX() + bounds.getWidth() - 24;
         int switchY = bounds.getY() + 4;
         bevel(graphics, switchX, switchY, 19, 10,
@@ -1100,9 +1118,6 @@ public final class CraftTreeOverlay {
         int thumbX = switchX + (selected ? 10 : 2);
         graphics.fill(thumbX, switchY + 2, thumbX + 7, switchY + 8,
             enabled ? LIGHT_EDGE : 0xFFC6C6C6);
-        graphics.drawString(font, fitLabel(font, Component.translatable("anvilautotree.gui.inventory_source"),
-            Math.max(1, switchX - bounds.getX() - 9)), bounds.getX() + 5, bounds.getY() + 5,
-            inventoryAllowed ? INK : DARK_EDGE, false);
     }
 
     private void layoutQuantityInput(Rect2i bounds) {
@@ -1114,12 +1129,13 @@ public final class CraftTreeOverlay {
         GuiGraphics graphics, Font font, String key, Rect2i bounds,
         int mouseX, int mouseY, boolean enabled, boolean selected, int index
     ) {
-        renderButton(graphics, font, Component.translatable(key), bounds, mouseX, mouseY, enabled, selected, index);
+        renderButtonFrame(graphics, bounds, mouseX, mouseY, enabled, selected, index);
+        drawCenteredLabel(graphics, font, Component.translatable(key), bounds.getX(), bounds.getY() + 5,
+            bounds.getWidth(), enabled ? INK : DARK_EDGE);
     }
 
-    private void renderButton(
-        GuiGraphics graphics, Font font, Component label, Rect2i bounds,
-        int mouseX, int mouseY, boolean enabled, boolean selected, int index
+    private void renderButtonFrame(
+        GuiGraphics graphics, Rect2i bounds, int mouseX, int mouseY, boolean enabled, boolean selected, int index
     ) {
         int x = bounds.getX();
         int y = bounds.getY();
@@ -1141,7 +1157,6 @@ public final class CraftTreeOverlay {
             bevel(graphics, x, y, width, BUTTON_HEIGHT, fill,
                 selected ? DARK_EDGE : LIGHT_EDGE, selected ? LIGHT_EDGE : DARK_EDGE);
         }
-        drawCenteredLabel(graphics, font, label, x, y + 5, width, enabled ? INK : DARK_EDGE);
     }
 
     private static void drawCenteredLabel(GuiGraphics graphics, Font font, Component label, int x, int y, int width, int color) {
@@ -1157,6 +1172,10 @@ public final class CraftTreeOverlay {
         return font.plainSubstrByWidth(text, Math.max(0, width - font.width("…"))) + "…";
     }
 
+    private boolean showProcessSwitch() {
+        return processing && golemAvailable && !rodOrder;
+    }
+
     private Footer createFooter() {
         int x = panelX + PADDING;
         int y = panelY + panelHeight - FOOTER;
@@ -1168,18 +1187,30 @@ public final class CraftTreeOverlay {
 
         int actionsY = y + BUTTON_HEIGHT + FOOTER_GAP;
         Rect2i quantityLabel = new Rect2i(x, actionsY, 20, BUTTON_HEIGHT);
-        Rect2i quantity = new Rect2i(x + quantityLabel.getWidth() + FOOTER_GAP, actionsY, QUANTITY_WIDTH, BUTTON_HEIGHT);
+        boolean withSwitch = showProcessSwitch();
+        int quantityWidth = withSwitch ? 32 : QUANTITY_WIDTH;
+        Rect2i quantity = new Rect2i(x + quantityLabel.getWidth() + FOOTER_GAP, actionsY, quantityWidth, BUTTON_HEIGHT);
+        int filterX = quantity.getX() + quantityWidth + FOOTER_GAP;
         int filterWidth = Math.max(44, width / 5);
-        Rect2i filter = new Rect2i(quantity.getX() + QUANTITY_WIDTH + FOOTER_GAP, actionsY, filterWidth, BUTTON_HEIGHT);
         int cancelWidth = Math.max(42, width / 5);
+        if (withSwitch) {
+            // Keep both action labels readable even in the 216 px window. Switching never moves the controls.
+            int remaining = right - filterX - 2 * FOOTER_GAP - SWITCH_AREA_WIDTH - 53;
+            filterWidth = Math.min(filterWidth, (remaining + 9) / 2);
+            cancelWidth = Math.min(cancelWidth, remaining - filterWidth);
+        }
+        Rect2i filter = new Rect2i(filterX, actionsY, filterWidth, BUTTON_HEIGHT);
         Rect2i cancel = new Rect2i(right - cancelWidth, actionsY, cancelWidth, BUTTON_HEIGHT);
-        int confirmX = filter.getX() + filterWidth + FOOTER_GAP;
-        Rect2i confirm = new Rect2i(confirmX, actionsY, cancel.getX() - confirmX - FOOTER_GAP, BUTTON_HEIGHT);
-        return new Footer(confirm, quantity, filter, cancel, legend, inventory, quantityLabel);
+        int confirmX = filterX + filterWidth + FOOTER_GAP;
+        int confirmRight = cancel.getX() - FOOTER_GAP;
+        Rect2i confirm = new Rect2i(confirmX, actionsY, confirmRight - confirmX, BUTTON_HEIGHT);
+        Rect2i processSwitch = withSwitch
+            ? new Rect2i(confirmRight - SWITCH_AREA_WIDTH, actionsY, SWITCH_AREA_WIDTH, BUTTON_HEIGHT) : null;
+        return new Footer(confirm, quantity, filter, cancel, legend, inventory, quantityLabel, processSwitch);
     }
 
     private record Footer(Rect2i confirm, Rect2i quantity, Rect2i filter, Rect2i cancel,
-                          Rect2i legend, Rect2i inventory, Rect2i quantityLabel) {
+                          Rect2i legend, Rect2i inventory, Rect2i quantityLabel, Rect2i processSwitch) {
     }
 
     /**
@@ -1257,12 +1288,10 @@ public final class CraftTreeOverlay {
             return true;
         }
         if (mouseY >= panelY + panelHeight - FOOTER) {
-            if (inRect(mouseX, mouseY, footer.confirm()) && validBeforeClick) {
-                if (processing && golemAvailable && !Screen.hasShiftDown()) {
-                    AutoCraftClient.toggleGolemDelegation();
-                } else {
-                    tryConfirm(Screen.hasShiftDown() && canSendToGrid());
-                }
+            if (footer.processSwitch() != null && inRect(mouseX, mouseY, footer.processSwitch())) {
+                if (!busy) AutoCraftClient.toggleGolemDelegation();
+            } else if (inRect(mouseX, mouseY, footer.confirm()) && validBeforeClick) {
+                tryConfirm(Screen.hasShiftDown() && canSendToGrid());
             } else if (inRect(mouseX, mouseY, footer.filter())) {
                 if (Screen.hasShiftDown()) nextShortage();
                 else toggleOnlyMissing();
@@ -1556,7 +1585,8 @@ public final class CraftTreeOverlay {
         panelX = clampInt(requestedX == AutoCraftClientConfig.AUTO_POSITION ? defaultX : requestedX, 0, screenWidth - panelWidth);
         panelY = clampInt(requestedY == AutoCraftClientConfig.AUTO_POSITION ? defaultY : requestedY, 0, screenHeight - panelHeight);
 
-        if (quantityInput != null && (footer == null || panelX != previousX || panelY != previousY
+        if (quantityInput != null && (footer == null || (footer.processSwitch() != null) != showProcessSwitch()
+            || panelX != previousX || panelY != previousY
             || panelWidth != previousWidth || panelHeight != previousHeight)) {
             footer = createFooter();
             layoutQuantityInput(footer.quantity());

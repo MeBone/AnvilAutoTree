@@ -1,25 +1,34 @@
 package dev.lanhuo.anvilautotree.client;
 
+import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import dev.lanhuo.anvilautotree.client.RecipeChoices.Choice;
 import dev.lanhuo.anvilautotree.client.RecipeChoices.Kind;
 import dev.lanhuo.anvilautotree.client.RecipeChoices.Page;
 import dev.lanhuo.anvilautotree.net.CraftNodePayload;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.fml.ModList;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
 import static dev.lanhuo.anvilautotree.client.RecipeChoices.text;
 
 final class RecipeChoicesWindow {
     private static final int HEADER = 30, FOOTER = 30, MAX_ROWS = 7;
     private static final int INK = 0xFF242327, GREEN = 0xFF205138, BLUE = 0xFF204F78, PURPLE = 0xFF5A337C;
+    private static final int STAR_WIDTH = 22;
+    private static final int STAR_START = MAX_ROWS + 5;
+    private static final ResourceLocation STAR = ResourceLocation.fromNamespaceAndPath(AnvilAutoTree.MOD_ID, "recipe_default");
+    private static final ResourceLocation STAR_OFF = ResourceLocation.fromNamespaceAndPath(AnvilAutoTree.MOD_ID, "recipe_default_off");
     private static final ItemStack TABLE = new ItemStack(Items.CRAFTING_TABLE);
     private static final ItemStack CUTTER = new ItemStack(Items.STONECUTTER);
     private static final ItemStack ANVIL = new ItemStack(Items.ANVIL);
@@ -32,7 +41,7 @@ final class RecipeChoicesWindow {
     private RecipeChoicesWindow(List<Page> pages) {
         this.pages = pages;
         choices = pages.getFirst().choices();
-        renderer = ModList.get().isLoaded("anvillib_ui") ? new AnvilLibWindow(MAX_ROWS + 5) : null;
+        renderer = ModList.get().isLoaded("anvillib_ui") ? new AnvilLibWindow(STAR_START + MAX_ROWS) : null;
     }
 
     static RecipeChoicesWindow open(CraftNodePayload parent, CraftNodePayload child) {
@@ -71,7 +80,7 @@ final class RecipeChoicesWindow {
                 if (choices.get(i).current()) offset = Math.max(0, i - rows + 1);
         }
         offset = Math.clamp(offset, 0, entries() - rows);
-        int windowWidth = Math.min(302, width - 10);
+        int windowWidth = Math.min(302 + STAR_WIDTH + 2, width - 10);
         // Keep the tabs stationary when switching between lists of different lengths.
         bounds = new Rect2i((width - windowWidth) / 2, (available + 10 - maxBody) / 2,
             windowWidth, HEADER + rows * rowHeight + FOOTER);
@@ -89,10 +98,17 @@ final class RecipeChoicesWindow {
     // Input and rendering share the same absolute indices. Actions never scroll out of view.
     private Rect2i row(int index) {
         int x = bounds.getX() + 6, y = bounds.getY() + HEADER, width = bounds.getWidth() - 12;
-        if (index < entries()) return new Rect2i(x, y + (index - offset) * rowHeight,
-            width - (rows < entries() ? 7 : 0), rowHeight - 2);
+        if (index < entries()) {
+            if (rows < entries()) width -= 7;
+            if (!choices.get(index).output().isEmpty()) width -= STAR_WIDTH + 2;
+            return new Rect2i(x, y + (index - offset) * rowHeight, width, rowHeight - 2);
+        }
         int cell = (width + 3) / (choices.size() - entries());
         return new Rect2i(x + (index - entries()) * cell, y + rows * rowHeight + 3, cell - 3, 21);
+    }
+
+    private static Rect2i starButton(Rect2i row) {
+        return new Rect2i(row.getX() + row.getWidth() + 2, row.getY(), STAR_WIDTH, row.getHeight());
     }
 
     private static boolean inside(double x, double y, Rect2i box) {
@@ -123,6 +139,7 @@ final class RecipeChoicesWindow {
             bounds.getY() + bounds.getHeight(), 0xFFBDBDBD);
         header(g, font, mouseX, mouseY);
         Choice hovered = null;
+        Component starHint = null;
         int visible = rows + choices.size() - entries();
         for (int i = 0; i < visible; i++) {
             int index = i < rows ? offset + i : entries() + i - rows;
@@ -131,8 +148,20 @@ final class RecipeChoicesWindow {
             boolean over = inside(mouseX, mouseY, r);
             button(g, i, r, over, choice.selected());
             if (over) hovered = choice;
-            if (i < rows) drawChoice(g, font, r, choice);
-            else centered(g, font, r, choice.label().getString(), choice.kind() == Kind.CANCEL ? 0xFF732F28 : INK);
+            if (i >= rows) {
+                centered(g, font, r, choice.label().getString(), choice.kind() == Kind.CANCEL ? 0xFF732F28 : INK);
+                continue;
+            }
+            drawChoice(g, font, r, choice);
+            if (!choice.output().isEmpty()) {
+                var star = starButton(r);
+                boolean starred = AutoCraftClient.RECIPES.isDefault(choice.output(), choice.id());
+                boolean overStar = inside(mouseX, mouseY, star);
+                button(g, STAR_START + i, star, overStar, starred);
+                g.blitSprite(starred ? STAR : STAR_OFF, star.getX() + (STAR_WIDTH - 16) / 2,
+                    star.getY() + (star.getHeight() - 16) / 2, 16, 16);
+                if (overStar) starHint = text(starred ? "clear_default" : "set_default");
+            }
         }
         if (rows < entries()) {
             int x = bounds.getX() + bounds.getWidth() - 10, y = bounds.getY() + HEADER;
@@ -141,7 +170,11 @@ final class RecipeChoicesWindow {
             g.fill(x, y, x + 4, y + track, 0xFF888888);
             g.fill(x, top, x + 4, top + thumb, 0xFF454545);
         }
-        if (hovered != null) tooltip(g, font, hovered, mouseX, mouseY);
+        if (starHint != null) {
+            g.renderTooltip(font, starHint, mouseX, mouseY);
+        } else if (hovered != null) {
+            tooltip(g, font, hovered, mouseX, mouseY);
+        }
         g.pose().popPose();
     }
 
@@ -182,7 +215,7 @@ final class RecipeChoicesWindow {
             g.drawString(font, label, statusX + (statusWidth - font.width(label)) / 2, mid - 4, GREEN, false);
         }
         if (choice.kind() == Kind.INGREDIENT) {
-            item(g, font, choice.items().getFirst(), left + 5, mid - 8);
+            item(g, font, choice.inputs().getFirst().getFirst(), left + 5, mid - 8);
             g.drawString(font, fit(font, choice.label().getString(), statusX - left - 29), left + 26, mid - 4, INK, false);
             return;
         }
@@ -202,11 +235,17 @@ final class RecipeChoicesWindow {
 
         int x = divider + 6;
         int slots = Math.max(1, (arrow - x) / 19);
-        int shown = choice.items().size() > slots ? slots - 1 : choice.items().size();
+        int shown = choice.inputs().size() > slots ? slots - 1 : choice.inputs().size();
         int top = mid - (choice.fluid() == null ? 8 : 13);
-        for (int i = 0; i < shown; i++) item(g, font, choice.items().get(i), x + i * 19, top);
-        if (shown < choice.items().size())
-            g.drawString(font, "+" + (choice.items().size() - shown), x + shown * 19, top + 4, INK, false);
+        long cycle = System.nanoTime() / 1_000_000_000L;
+        for (int i = 0; i < shown; i++) {
+            var options = choice.inputs().get(i);
+            int leftSlot = x + i * 19;
+            item(g, font, options.get(Math.floorMod(cycle, options.size())), leftSlot, top);
+            if (options.size() > 1) g.fill(leftSlot + 1, top + 16, leftSlot + 15, top + 17, PURPLE);
+        }
+        if (shown < choice.inputs().size())
+            g.drawString(font, "+" + (choice.inputs().size() - shown), x + shown * 19, top + 4, INK, false);
         if (choice.fluid() != null) g.drawString(font, fit(font, choice.fluid().getString(), arrow - x),
             x, mid + 3, BLUE, false);
         g.fill(arrow, mid - 1, arrow + 10, mid + 1, 0xFF565656);
@@ -236,14 +275,42 @@ final class RecipeChoicesWindow {
         if (choice.kind() == Kind.CANCEL) {
             g.renderTooltip(font, text("stock_only", pages.get(page).icon().getHoverName()), x, y);
         } else if (choice.kind() == Kind.INGREDIENT) {
-            g.renderTooltip(font, choice.items().getFirst(), x, y);
+            g.renderTooltip(font, choice.inputs().getFirst().getFirst(), x, y);
         } else if (!choice.output().isEmpty()) {
             var lines = new ArrayList<Component>();
             lines.add(choice.label().copy().append(" · ").append(withCount(choice.output())));
-            for (var input : choice.items()) lines.add(withCount(input).withStyle(net.minecraft.ChatFormatting.GRAY));
-            if (choice.fluid() != null) lines.add(choice.fluid().copy().withStyle(net.minecraft.ChatFormatting.AQUA));
+            for (var options : choice.inputs()) appendSlot(lines, options, font);
+            if (choice.fluid() != null) lines.add(choice.fluid().copy().withStyle(ChatFormatting.AQUA));
             g.renderTooltip(font, lines, Optional.empty(), x, y);
         }
+    }
+
+    private void appendSlot(List<Component> lines, List<ItemStack> options, Font font) {
+        var first = options.getFirst();
+        if (options.size() == 1) {
+            lines.add(withCount(first).withStyle(ChatFormatting.GRAY));
+            return;
+        }
+        boolean sameCount = options.stream().allMatch(stack -> stack.getCount() == first.getCount());
+        var label = text("any_of").copy().withStyle(ChatFormatting.LIGHT_PURPLE);
+        if (sameCount) label.append(" ×" + first.getCount());
+        lines.add(label);
+        int limit = Math.min(8, options.size());
+        var row = Component.empty();
+        int width = Math.min(screenWidth - 36, 218);
+        for (int i = 0; i < limit; i++) {
+            var stack = options.get(i);
+            var name = sameCount ? stack.getHoverName() : withCount(stack);
+            if (i > 0) {
+                if (font.width(row) + font.width(name) + font.width(" / ") > width) {
+                    lines.add(row.withStyle(ChatFormatting.GRAY));
+                    row = Component.empty();
+                } else row.append(" / ");
+            }
+            row.append(name);
+        }
+        if (options.size() > limit) row.append(" +" + (options.size() - limit));
+        lines.add(row.withStyle(ChatFormatting.GRAY));
     }
 
     private static net.minecraft.network.chat.MutableComponent withCount(ItemStack stack) {
@@ -265,8 +332,14 @@ final class RecipeChoicesWindow {
         }
         for (int i = 0; i < rows + choices.size() - entries(); i++) {
             int index = i < rows ? offset + i : entries() + i - rows;
-            if (!inside(x, y, row(index))) continue;
-            AutoCraftClient.selectRecipePreference(pages.get(page).keys(), choices.get(index).id());
+            var choice = choices.get(index);
+            var row = row(index);
+            if (!choice.output().isEmpty() && inside(x, y, starButton(row))) {
+                AutoCraftClient.toggleDefaultRecipe(choice.output(), choice.id());
+                return true;
+            }
+            if (!inside(x, y, row)) continue;
+            AutoCraftClient.selectRecipePreference(pages.get(page).keys(), choice.id());
             return true;
         }
         return false;

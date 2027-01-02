@@ -1,16 +1,33 @@
 package dev.lanhuo.anvilautotree.craft;
 
 import dev.anvilcraft.lib.v2.util.predicate.ItemIngredientPredicate;
-import dev.dubhe.anvilcraft.recipe.frost.*;
+import dev.dubhe.anvilcraft.recipe.frost.CustomFrostMaterialPredicate;
+import dev.dubhe.anvilcraft.recipe.frost.DeformationRecipe;
+import dev.dubhe.anvilcraft.recipe.frost.FrostSmithingRecipeInput;
+import dev.dubhe.anvilcraft.recipe.frost.IFrostSmithingRecipe;
+import dev.dubhe.anvilcraft.recipe.frost.PermutationRecipe;
 import dev.dubhe.anvilcraft.recipe.multiple.BaseMultipleToOneSmithingRecipe;
 import dev.dubhe.anvilcraft.recipe.multiple.MultipleToOneSmithingRecipeInput;
-import java.util.*;
-import java.util.function.Predicate;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.*;
+import net.minecraft.world.item.crafting.Recipe;
+import net.minecraft.world.item.crafting.SmithingRecipe;
+import net.minecraft.world.item.crafting.SmithingRecipeInput;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.EnumMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Predicate;
 
 import static dev.lanhuo.anvilautotree.craft.SmithingStations.Kind;
 
@@ -79,8 +96,8 @@ public final class SmithingWork {
         for (var stack : stocked()) {
             if ((hint == null || RecipePreference.item(stack).equals(hint)) && test.test(stack)) return stack.copy();
         }
-        for (var item : net.minecraft.core.registries.BuiltInRegistries.ITEM) {
-            if (hint != null && !net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(item).equals(hint)) continue;
+        for (var item : BuiltInRegistries.ITEM) {
+            if (hint != null && !BuiltInRegistries.ITEM.getKey(item).equals(hint)) continue;
             var stack = item.getDefaultInstance();
             if (!stack.isEmpty() && test.test(stack)) return stack.copyWithCount(1);
         }
@@ -168,7 +185,7 @@ public final class SmithingWork {
             var options = recipe.options(sample);
             for (int i = 0; i < options.size(); i++) {
                 var option = options.get(i);
-                if (target != null && !net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(option.result().result()).equals(target)) continue;
+                if (target != null && !BuiltInRegistries.ITEM.getKey(option.result().result()).equals(target)) continue;
                 int cost = recipe.materialCost(sample, i);
                 if (cost < 0 || cost > material.getMaxStackSize() || (cost > 0 && material.isEmpty())) continue;
                 var actual = new FrostSmithingRecipeInput(template, base, material.copyWithCount(cost));

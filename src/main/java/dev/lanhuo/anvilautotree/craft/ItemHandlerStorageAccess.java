@@ -1,5 +1,6 @@
 package dev.lanhuo.anvilautotree.craft;
 
+import dev.dubhe.anvilcraft.api.itemhandler.unlimited.OverflowDisposalItemStacksResourceHandler;
 import dev.dubhe.anvilcraft.api.itemhandler.unlimited.UnlimitedItemStacksResourceHandler;
 import net.minecraft.world.item.ItemStack;
 
@@ -65,7 +66,7 @@ public final class ItemHandlerStorageAccess implements StorageAccess {
 
     @Override
     public ItemStack insert(ItemStack stack) {
-        if (handler instanceof dev.dubhe.anvilcraft.api.itemhandler.unlimited.OverflowDisposalItemStacksResourceHandler crate
+        if (handler instanceof OverflowDisposalItemStacksResourceHandler crate
             && crate.isDispose() && !stack.isEmpty()) {
             // The disposal upgrade reports discarded items as inserted. Return the actual overflow.
             long before = count(stack);

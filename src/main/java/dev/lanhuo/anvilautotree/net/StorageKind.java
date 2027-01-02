@@ -1,8 +1,8 @@
 package dev.lanhuo.anvilautotree.net;
 
+import io.netty.buffer.ByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
-import io.netty.buffer.ByteBuf;
 
 public enum StorageKind {
     HYPERDIMENSION(1, 1024),

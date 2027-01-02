@@ -1,5 +1,9 @@
 package dev.lanhuo.anvilautotree.compat;
 
+import dev.dubhe.anvilcraft.client.gui.screen.StorageMenu;
+import dev.dubhe.anvilcraft.recipe.multiblock.Multiblock4DRecipe;
+import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockConversionRecipe;
+import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockRecipe;
 import dev.emi.emi.api.EmiApi;
 import dev.emi.emi.api.EmiEntrypoint;
 import dev.emi.emi.api.EmiPlugin;
@@ -12,17 +16,11 @@ import dev.emi.emi.api.stack.EmiStack;
 import dev.emi.emi.api.stack.EmiStackInteraction;
 import dev.emi.emi.api.widget.Bounds;
 import dev.emi.emi.api.widget.Widget;
-import dev.dubhe.anvilcraft.client.gui.screen.StorageMenu;
-import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockRecipe;
-import dev.dubhe.anvilcraft.recipe.multiblock.Multiblock4DRecipe;
-import dev.dubhe.anvilcraft.recipe.multiblock.MultiblockConversionRecipe;
 import dev.lanhuo.anvilautotree.client.AutoCraftClient;
 import dev.lanhuo.anvilautotree.client.CraftTreeOverlay;
 import dev.lanhuo.anvilautotree.client.CraftTreePickScreen;
 import dev.lanhuo.anvilautotree.craft.RecipePreference;
 import dev.lanhuo.anvilautotree.craft.SmithingWork;
-import java.util.List;
-import java.util.HashMap;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
@@ -34,6 +32,9 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.SmithingTrimRecipe;
+
+import java.util.HashMap;
+import java.util.List;
 
 /** Optional EMI entry point. This class has no JEI references and is only loaded by EMI. */
 @EmiEntrypoint
@@ -120,7 +121,7 @@ public final class EmiAutoCraftPlugin implements EmiPlugin {
         if (level == null || pos == null) return false;
         if (dev.lanhuo.anvilautotree.api.CrateSources.isCrate(level, pos)) {
             return !SmithingWork.supports(recipe.value())
-                && !dev.lanhuo.anvilautotree.api.ProcessingIntegration.supports(recipe.value(),level);
+                && !dev.lanhuo.anvilautotree.api.ProcessingIntegration.supports(recipe.value(), level);
         }
         return level.hasChunkAt(pos) && (!SmithingWork.supports(recipe.value()) || screen.getMenu() instanceof StorageMenu);
     }

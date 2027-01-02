@@ -5,9 +5,6 @@ import dev.dubhe.anvilcraft.init.item.ModComponents;
 import dev.dubhe.anvilcraft.item.BuildingRodItem;
 import dev.dubhe.anvilcraft.item.TerminalItem;
 import dev.lanhuo.anvilautotree.api.CrateSources;
-import java.util.Map;
-import java.util.UUID;
-import java.util.WeakHashMap;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.core.BlockPos;
@@ -16,22 +13,26 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.Map;
+import java.util.UUID;
+import java.util.WeakHashMap;
+
 /** Client-only. Keep the opener with its menu while the user visits a recipe viewer. */
 public final class CraftTreeIcons {
     record Opener(ItemStack icon, ResourceLocation variant, int tint) {}
-    private static final Map<AbstractContainerMenu,Opener> OPENERS = new WeakHashMap<>();
+    private static final Map<AbstractContainerMenu, Opener> OPENERS = new WeakHashMap<>();
     private CraftTreeIcons() {}
 
     /** Virtual menus can supply their own display stack, including model and color components. */
     public static void bind(AbstractContainerMenu menu, ItemStack stack) {
         if (stack.isEmpty()) OPENERS.remove(menu);
-        else OPENERS.put(menu,new Opener(stack.copyWithCount(1),null,-1));
+        else OPENERS.put(menu, new Opener(stack.copyWithCount(1), null, -1));
     }
 
     static CrateSkin skin(AbstractContainerMenu menu, ItemStack icon) {
         var opener = OPENERS.get(menu);
-        return opener == null ? CrateSkin.find(icon,null,-1)
-            : CrateSkin.find(icon,opener.variant(),opener.tint());
+        return opener == null ? CrateSkin.find(icon, null, -1)
+            : CrateSkin.find(icon, opener.variant(), opener.tint());
     }
 
     static void capture(Screen screen) {
@@ -39,16 +40,16 @@ public final class CraftTreeIcons {
                 || OPENERS.containsKey(container.getMenu())) return;
         for (Class<?> type = screen.getClass(); type != null; type = type.getSuperclass()) {
             if (type.getName().equals("dev.anvilcraft.plasticraft.client.gui.screen.PlasticCrateScreen")) {
-                var opener = PlasticCrateThemes.read(screen,type);
-                if (opener != null) OPENERS.put(container.getMenu(),opener);
+                var opener = PlasticCrateThemes.read(screen, type);
+                if (opener != null) OPENERS.put(container.getMenu(), opener);
                 return;
             }
         }
     }
 
-    static ItemStack resolve(AbstractContainerMenu menu, Either<BlockPos,UUID> source, Player player, boolean rod) {
+    static ItemStack resolve(AbstractContainerMenu menu, Either<BlockPos, UUID> source, Player player, boolean rod) {
         if (rod) return BuildingRodItem.heldRod(player).copyWithCount(1);
-        if (source.right().isPresent()) return terminal(player,source.right().get());
+        if (source.right().isPresent()) return terminal(player, source.right().get());
         var supplied = OPENERS.get(menu);
         if (supplied != null && !supplied.icon().isEmpty()) return supplied.icon();
         var pos = source.left().orElseThrow();
@@ -63,7 +64,7 @@ public final class CraftTreeIcons {
         return picked.isEmpty() ? state.getBlock().asItem().getDefaultInstance() : picked.copyWithCount(1);
     }
 
-    static ItemStack terminal(Player player,UUID id) {
+    static ItemStack terminal(Player player, UUID id) {
         if (id == null) return ItemStack.EMPTY;
         for (var stack : TerminalItem.getAll(player)) {
             var binding = stack.get(ModComponents.TERMINAL_BINDING);

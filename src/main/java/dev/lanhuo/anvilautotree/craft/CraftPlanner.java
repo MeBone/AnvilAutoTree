@@ -1,18 +1,10 @@
 package dev.lanhuo.anvilautotree.craft;
 
+import dev.dubhe.anvilcraft.recipe.multiblock.IMultiblockRecipe;
 import dev.lanhuo.anvilautotree.AutoCraftConfig;
 import dev.lanhuo.anvilautotree.api.ProcessingIntegration;
-import java.util.ArrayDeque;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.Deque;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import java.util.Optional;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
@@ -27,6 +19,16 @@ import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
 import net.minecraft.world.item.crafting.StonecutterRecipe;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.Deque;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
 
 /**
  * 合成链规划器。
@@ -91,7 +93,8 @@ public final class CraftPlanner {
         this.smithing = new SmithingWork(level, storage, preferences);
     }
 
-    public static CraftPlan plan(ServerLevel level, StorageAccess storage, RecipeHolder<?> target, boolean stonecutter, int requestedItems, boolean produceTarget) {
+    public static CraftPlan plan(ServerLevel level, StorageAccess storage, RecipeHolder<?> target,
+        boolean stonecutter, int requestedItems, boolean produceTarget) {
         return plan(level, storage, target, stonecutter, requestedItems, produceTarget, Map.of());
     }
 
@@ -118,7 +121,8 @@ public final class CraftPlanner {
                                            boolean allowManualPackaging) {
         var planner = new CraftPlanner(level, storage, preferences, allowManualPackaging);
         var result = planner.selectTarget(original, count, batch);
-        if (!allowManualPackaging && !result.plan().isSuccess() && preferences.keySet().stream().anyMatch(k -> k.startsWith("ingredient/"))) {
+        if (!allowManualPackaging && !result.plan().isSuccess()
+            && preferences.keySet().stream().anyMatch(k -> k.startsWith("ingredient/"))) {
             var automatic = new HashMap<>(preferences);
             automatic.keySet().removeIf(k -> k.startsWith("ingredient/"));
             return new CraftPlanner(level, storage, automatic, allowManualPackaging).selectTarget(original, count, batch);
@@ -133,6 +137,14 @@ public final class CraftPlanner {
         var preferred = preferences.get(RecipePreference.recipe(output));
         if (RecipePreference.CANCELLED.equals(preferred))
             return new SelectionResult(original, cancelledPlan(output, count));
+        // Keep the chosen grid recipe even if the batch search falls back to a shortage preview.
+        if (preferred != null && !preferred.equals(original.id())) {
+            var selected = level.getRecipeManager().byKey(preferred).orElse(null);
+            if (selected != null && RecipePreference.supportsDirectCraft(selected.value())
+                && ItemStack.isSameItemSameComponents(output, RecipeData.result(selected.value(), level))) {
+                original = selected;
+            }
+        }
         if (batch) {
             var key = protectTarget(output);
             try {
@@ -164,12 +176,14 @@ public final class CraftPlanner {
             if (!other.id().equals(original.id()) && RecipePreference.supportsDirectCraft(other.value())
                 && ItemStack.isSameItemSameComponents(entry.output(), output)) options.add(other);
         }
-        options.sort(Comparator.comparing(h -> !h.id().equals(preferred)));
+        var first = preferred != null ? preferred : preferences.get(RecipePreference.defaultRecipe(RecipePreference.item(output)));
+        options.sort(Comparator.comparing(h -> !h.id().equals(first)));
         SelectionResult best = null;
         for (var holder : options) {
             var candidate = new CraftPlanner(level, storage, preferences, allowManualPackaging).single(holder, count, false);
             var plan = candidate.plan();
-            if (plan.isSuccess() && (plan.steps().isEmpty() || holder.id().equals(preferred))) return candidate;
+            if (holder.id().equals(preferred)) return candidate;
+            if (plan.isSuccess() && (plan.steps().isEmpty() || holder.id().equals(first))) return candidate;
             if (best == null || plan.isSuccess() && (!best.plan().isSuccess() || plan.totalCrafts() < best.plan().totalCrafts()))
                 best = candidate;
         }
@@ -233,9 +247,9 @@ public final class CraftPlanner {
             produceTarget ? List.of() : gridInputs(target.value(), root, stonecutter), null, production.retained());
     }
 
-    static CraftPlan restock(ServerLevel level, StorageAccess storage, Map<StackKey,Integer> requirements,
-                              Map<StackKey,Integer> shortages, ItemStack rod, ItemStack target,
-                              Map<String,ResourceLocation> preferences) {
+    static CraftPlan restock(ServerLevel level, StorageAccess storage, Map<StackKey, Integer> requirements,
+                              Map<StackKey, Integer> shortages, ItemStack rod, ItemStack target,
+                              Map<String, ResourceLocation> preferences) {
         // Building-rod refill uses the same AutoTree planner as a normal order.
         // Allowing manual processing here makes furnace/AnvilCraft process
         // recipes become labelled process boxes instead of being reported as
@@ -292,7 +306,7 @@ public final class CraftPlanner {
         ItemStack header = target.isEmpty() || shortages.containsKey(StackKey.of(target)) ? rod : target;
         var tree = sameTarget ? children.getFirst()
             : new CraftTreeNode(header, 1, 0, 1, !errors.isEmpty(), children, Optional.empty());
-        return new CraftPlan(planner.steps,List.of(),errors,true,tree);
+        return new CraftPlan(planner.steps, List.of(), errors, true, tree);
     }
 
     /** Prepare one registered processing recipe as a labelled manual-work package. */
@@ -335,11 +349,52 @@ public final class CraftPlanner {
 
     static CraftPlan planStructure(ServerLevel level, StorageAccess storage, RecipeHolder<?> recipe, ItemStack icon, int quantity,
                                    List<IngredientChoice> materials, Map<String, ResourceLocation> preferences) {
-        return new CraftPlanner(level, storage, preferences).planMaterials(recipe, false, quantity, icon, materials, List.of(), false, List.of(), null, 0);
+        // A player may need to process intermediate materials before the structure itself can be packed.
+        // CraftService delivers only those work packages until the real components are available.
+        return new CraftPlanner(level, storage, preferences, true)
+            .planMaterials(recipe, false, quantity, icon, materials, List.of(), false, List.of(), null, 0);
+    }
+
+    // A structure can list its parts in either order. Before expanding any one part, set aside
+    // the stocked, non-interchangeable inputs of the others. Never speculate about a choice of recipes.
+    private Map<StackKey, Map<StackKey, Long>> holdStructureInputs(Map<StackKey, Integer> parts, int quantity) {
+        var held = new HashMap<StackKey, Map<StackKey, Long>>();
+        if (parts.size() < 2) return held;
+        for (var entry : parts.entrySet()) {
+            var key = entry.getKey();
+            long needed = (long) entry.getValue() * quantity;
+            long shortage = needed - Math.min(needed, available(key));
+            var claim = new HashMap<StackKey, Long>();
+            holdStock(claim, key, needed);
+            held.put(key, claim);
+            if (shortage <= 0) continue;
+            var routes = costRoutes(key);
+            if (routes.size() != 1) continue;
+            var route = routes.getFirst();
+            long runs = Math.ceilDiv(shortage, route.output());
+            for (var slot : route.slots()) {
+                if (slot.size() != 1) continue;
+                var input = slot.getFirst();
+                holdStock(claim, StackKey.of(input), input.getCount() * runs);
+            }
+        }
+        return held;
+    }
+
+    private void holdStock(Map<StackKey, Long> held, StackKey key, long needed) {
+        long amount = Math.min(available(key), needed);
+        if (amount <= 0) return;
+        held.merge(key, amount, Long::sum);
+        reserved.merge(key, amount, Long::sum);
+    }
+
+    private void releaseStock(Map<StackKey, Long> held) {
+        held.forEach((key, amount) -> reserved.merge(key, -amount, Long::sum));
     }
 
     private CraftPlan planMaterials(RecipeHolder<?> target, boolean stonecutter, int quantity, ItemStack output,
-                                    List<IngredientChoice> root, List<Component> initialPreview, boolean produceTarget, List<ItemStack> gridInputs, SmithingWork.Guard guard, int retained) {
+                                    List<IngredientChoice> root, List<Component> initialPreview,
+                                    boolean produceTarget, List<ItemStack> gridInputs, SmithingWork.Guard guard, int retained) {
         if (RecipePreference.cancelled(preferences, output))
             return cancelledPlan(output, (long) quantity * output.getCount());
         var preview = new ArrayList<>(initialPreview);
@@ -367,8 +422,11 @@ public final class CraftPlanner {
             }
         }
         var refills = new ArrayList<CraftStep.Refill>();
-        for (Map.Entry<StackKey, Integer> entry : aggregate(root).entrySet()) {
+        var totals = aggregate(root);
+        var claims = target.value() instanceof IMultiblockRecipe ? holdStructureInputs(totals, quantity) : null;
+        for (Map.Entry<StackKey, Integer> entry : totals.entrySet()) {
             StackKey key = entry.getKey();
+            if (claims != null) releaseStock(claims.getOrDefault(key, Map.of()));
             long required = (long) entry.getValue() * quantity;
             long available = this.available(key);
             if (available < required) {
@@ -397,7 +455,8 @@ public final class CraftPlanner {
             if (this.steps.size() >= this.maxSteps) {
                 errors.add(Component.translatable("anvilautotree.error.too_complex"));
             } else {
-                appendStep(new CraftStep(root, output, quantity, stonecutter, target.id(), null, guard, true, refills, retained));
+                appendStep(new CraftStep(root, output, quantity, stonecutter,
+                    target.id(), null, guard, true, refills, retained));
             }
         }
         for (CraftStep step : this.steps) {
@@ -456,7 +515,9 @@ public final class CraftPlanner {
 
     private <T extends RecipeInput> ItemStack assembleBatch(Recipe<T> recipe, T input) {
         if (!recipe.matches(input, this.level)) return ItemStack.EMPTY;
-        if (!(recipe instanceof CraftingRecipe crafting && input instanceof CraftingInput grid)) return recipe.assemble(input, level.registryAccess());
+        if (!(recipe instanceof CraftingRecipe crafting && input instanceof CraftingInput grid)) {
+            return recipe.assemble(input, level.registryAccess());
+        }
         var remainders = crafting.getRemainingItems(grid);
         for (int i = 0; i < input.size(); i++) {
             var expected = FluidFill.remainder(input.getItem(i));
@@ -470,7 +531,6 @@ public final class CraftPlanner {
         return storage.fluidStorageId() != null && (stack.is(net.minecraft.world.item.Items.BUCKET)
             || stack.is(net.minecraft.world.item.Items.GLASS_BOTTLE));
     }
-
 
     /**
      * 把「每个槽位一条原料」合并成「每种物品每轮合成需要多少」，避免同一物品占多个槽时缺口被重复计算。
@@ -768,11 +828,13 @@ public final class CraftPlanner {
     }
 
     private List<Candidate> findCandidates(StackKey key, long missing, boolean target, Set<ResourceLocation> skip) {
+        // Split batches re-enter here when a tag needs a different material.
+        var pinned = preferences.get(RecipePreference.recipe(key.proto()));
         List<Candidate> found = new ArrayList<>();
         for (OutputRecipe recipe : outputs(key.proto().getItem())) {
             if (!ItemStack.isSameItemSameComponents(recipe.output(), key.proto())) continue;
             var holder = recipe.holder();
-            if (skip.contains(holder.id())) continue;
+            if (skip.contains(holder.id()) || pinned != null && !pinned.equals(holder.id())) continue;
             if (SmithingWork.supports(holder.value())) {
                 if (target || storage.fluidStorageId() == null) continue;
                 var operation = smithing.prepare(holder.value(), false);
@@ -788,7 +850,8 @@ public final class CraftPlanner {
             if (ItemStack.isSameItemSameComponents(assembled, recipe.output())) {
                 var production = netProduction(assembled, ingredients);
                 if (production.output().isEmpty() || production.retained() > initialCount(key)) continue;
-                found.add(new Candidate(holder, production.consumed(), production.output(), recipe.stonecutter(), null, production.retained()));
+                found.add(new Candidate(holder, production.consumed(), production.output(),
+                    recipe.stonecutter(), null, production.retained()));
             }
         }
         return found;
@@ -816,7 +879,7 @@ public final class CraftPlanner {
         routeCosts.prepare(List.of(key));
         var candidates = findCandidates(key, missing, target, skip);
         var preferred = preferences.get(RecipePreference.recipe(key.proto()));
-        if (preferred != null) candidates.removeIf(candidate -> !candidate.holder().id().equals(preferred));
+        var first = preferred != null ? preferred : preferences.get(RecipePreference.defaultRecipe(RecipePreference.item(key.proto())));
         boolean useProcesses = allowManualPackaging;
         var processing = useProcesses ? processingChoices(key) : List.<ProcessingIntegration.Choice>of();
         if (!skip.isEmpty()) processing = processing.stream().filter(p -> !skip.contains(p.id())).toList();
@@ -824,11 +887,11 @@ public final class CraftPlanner {
         for (var candidate : candidates) stockedCraftRuns.put(candidate, stockRuns(candidate));
         var stockedProcesses = new HashMap<ResourceLocation, Boolean>();
         for (var option : processing) {
-            stockedProcesses.put(option.id(), preferred != null
+            stockedProcesses.put(option.id(), option.id().equals(first)
                 || hasProcessInputs(option, Math.ceilDiv(missing, option.output().getCount())));
         }
         candidates.sort(Comparator
-            .comparing((Candidate c) -> !c.holder().id().equals(preferred))
+            .comparing((Candidate c) -> !c.holder().id().equals(first))
             .thenComparing(c -> stockedCraftRuns.get(c) < runs(c, missing))
             .thenComparingLong(c -> runs(c, missing) * c.output().getCount() - missing)
             .thenComparing(c -> !c.holder().id().equals(original))
@@ -839,19 +902,24 @@ public final class CraftPlanner {
         MissingRecipeException failure = null;
         boolean complex = false;
         boolean triedExact = false;
-        // Fully supplied crafting and mixed recipes retain priority. Once expansion is
+        // After the first choice, prefer fully supplied crafting and mixed recipes. Once expansion is
         // needed, compare crafting and processing in one queue instead of accepting
         // the first depth-first process, which could walk through every dye variant.
         for (int pass = 0; pass < 3; pass++) {
             var ordered = new ArrayList<SearchRoute>();
             for (var candidate : candidates) {
-                boolean ready = candidate.holder().id().equals(preferred)
+                boolean ready = candidate.holder().id().equals(first)
                     || stockedCraftRuns.get(candidate) >= runs(candidate, missing);
                 if (pass == 0 && ready || pass == 2 && !ready) ordered.add(new SearchRoute(candidate, null));
             }
             for (var option : processing) {
-                boolean ready = stockedProcesses.get(option.id());
-                if (pass == 1 && ready || pass == 2 && !ready) ordered.add(new SearchRoute(null, option));
+                // Try a starred process before stocked crafts. Failed trials use the same rollback as any other route.
+                if (option.id().equals(first)) {
+                    if (pass == 0) ordered.addFirst(new SearchRoute(null, option));
+                } else {
+                    boolean ready = stockedProcesses.get(option.id());
+                    if (pass == 1 && ready || pass == 2 && !ready) ordered.add(new SearchRoute(null, option));
+                }
             }
             if (pass == 2 && !ordered.isEmpty()) {
                 var roots = new ArrayList<StackKey>();
@@ -876,7 +944,7 @@ public final class CraftPlanner {
             }
             for (var route : ordered) {
                 long amount = Math.ceilDiv(missing, route.output().getCount());
-                if (pass == 0 && !route.id().equals(preferred) && !triedExact
+                if (pass == 0 && !route.id().equals(first) && !triedExact
                     && amount * route.output().getCount() > missing && candidates.size() > 1
                     && missing > 1 && trialDepth == 0) {
                     triedExact = true;
@@ -1175,31 +1243,14 @@ public final class CraftPlanner {
     }
 
     private boolean hasProcessInputs(ProcessingIntegration.Choice option, long runs) {
-        return stockedProcessInputs(option, runs, 0, new HashMap<>(), new int[]{2048}, null)
-            || !mixedStock(option, runs).isEmpty();
+        if (stockedProcessInputs(option, runs, 0, new HashMap<>(), new int[]{2048}, null)) return true;
+        var split = mixedStock(option, runs);
+        return split != null && split.fixed().entrySet().stream()
+            .allMatch(e -> available(e.getKey()) >= e.getValue() * runs);
     }
 
-    // A one-slot process can use a different accepted stack on each run.
-    // Keep each lot integral and leave pinned or coupled slots to normal assignment.
-    private Map<StackKey, Long> mixedStock(ProcessingIntegration.Choice option, long runs) {
-        if (runs < 2 || option.slots().size() != 1 || option.slots().getFirst().size() < 2
-            || preferences.containsKey(RecipePreference.ingredient(option.id(), 0))) return Map.of();
-        var inputs = option.slots().getFirst();
-        int units = inputs.getFirst().getCount();
-        if (units < 1 || inputs.stream().anyMatch(s -> s.getCount() != units)) return Map.of();
-        var lots = new java.util.LinkedHashMap<StackKey, Long>();
-        long left = runs;
-        for (var input : inputs) {
-            var key = StackKey.of(input);
-            if (path.contains(key) || lots.containsKey(key)) continue;
-            long possible = available(key) / units;
-            if (possible >= runs) return Map.of(); // A single stack type already covers the order.
-            if (possible <= 0 || left == 0) continue;
-            long take = Math.min(left, possible);
-            lots.put(key, take);
-            left -= take;
-        }
-        return left == 0 ? lots : Map.of();
+    private ProcessAllocation mixedStock(ProcessingIntegration.Choice option, long runs) {
+        return ProcessAllocation.split(option, runs, preferences, path, this::available, maxSteps - steps.size());
     }
 
     private boolean stockedProcessInputs(ProcessingIntegration.Choice option, long runs, int slot,
@@ -1232,13 +1283,13 @@ public final class CraftPlanner {
             || option.slots().stream().anyMatch(List::isEmpty)
             || option.slots().stream().flatMap(List::stream).anyMatch(input ->
                 input.isEmpty() || !input.canFitInsideContainerItems())) throw new TooComplexException();
-        var lots = mixedStock(option, runs);
-        if (!lots.isEmpty()) {
+        var split = mixedStock(option, runs);
+        if (split != null) {
+            // Reserve every allocated item once, then plan any fixed ingredients that still need crafting.
             var children = new ArrayList<CraftTreeNode>();
-            int units = option.slots().getFirst().getFirst().getCount();
-            for (var lot : lots.entrySet()) {
-                children.add(ensure(lot.getKey(), units * lot.getValue()));
-                packProcess(option, key, Map.of(lot.getKey(), units), lot.getValue());
+            split.stocked().forEach((input, count) -> children.add(ensure(input, count)));
+            if (!planInputs(key, required, stored, option.id(), split.fixed(), runs, children, null)) {
+                for (var lot : split.lots()) packProcess(option, key, lot.inputs(), lot.runs());
             }
             return new CraftTreeNode(key.proto(), required, stored, Math.toIntExact(runs), false,
                 children, Optional.of(option.id()));
@@ -1392,18 +1443,30 @@ public final class CraftPlanner {
                                List<CraftStep.Refill> refills) {
         boolean waiting = false;
         MissingRecipeException failure = null;
-        for (var entry : totals.entrySet()) {
-            try {
-                children.add(ensureInput(entry.getKey(), entry.getValue(), runs, refills,
-                    alternatives(parent, recipe, entry.getKey())));
-            } catch (ManualProcessingException manual) {
-                waiting = true;
-                children.add(manual.node());
-            } catch (MissingRecipeException missing) {
-                if (failure == null) failure = missing;
-                children.add(missing.missingNode());
-                if (!allowManualPackaging || trialDepth > 0) break;
+        // Protect exact sibling requirements while a nested recipe chooses interchangeable inputs.
+        // Release each reservation at its original position to keep the tree and execution order stable.
+        var held = new HashMap<StackKey, Long>();
+        if (allowManualPackaging && totals.size() > 1) {
+            totals.forEach((key, units) -> holdStock(held, key, units * runs));
+        }
+        try {
+            for (var entry : totals.entrySet()) {
+                var key = entry.getKey();
+                var amount = held.remove(key);
+                if (amount != null) reserved.merge(key, -amount, Long::sum);
+                try {
+                    children.add(ensureInput(key, entry.getValue(), runs, refills, alternatives(parent, recipe, key)));
+                } catch (ManualProcessingException manual) {
+                    waiting = true;
+                    children.add(manual.node());
+                } catch (MissingRecipeException missing) {
+                    if (failure == null) failure = missing;
+                    children.add(missing.missingNode());
+                    if (!allowManualPackaging || trialDepth > 0) break;
+                }
             }
+        } finally {
+            releaseStock(held);
         }
         if (failure != null) throw failure.under(parent, required, stored, recipe, children);
         return waiting;
@@ -1550,7 +1613,8 @@ public final class CraftPlanner {
      *
      * @param requireNoRemainder 仅允许已验证可回收的流体容器作为合成余物
      */
-    private List<IngredientChoice> ingredientsOf(RecipeHolder<?> holder, boolean stonecutter, boolean requireNoRemainder, long runs, ItemStack target) {
+    private List<IngredientChoice> ingredientsOf(RecipeHolder<?> holder, boolean stonecutter,
+        boolean requireNoRemainder, long runs, ItemStack target) {
         var recipe = holder.value();
         List<Optional<Ingredient>> ingredients;
         if (stonecutter) {
@@ -1707,7 +1771,8 @@ public final class CraftPlanner {
                             Map<FluidFill, Long> fluidUsed, int steps) {
     }
 
-    private record Candidate(RecipeHolder<?> holder, List<IngredientChoice> ingredients, ItemStack output, boolean stonecutter, SmithingWork.Guard guard, int retained) {
+    private record Candidate(RecipeHolder<?> holder, List<IngredientChoice> ingredients, ItemStack output,
+        boolean stonecutter, SmithingWork.Guard guard, int retained) {
     }
 
     private static final class TooComplexException extends RuntimeException {

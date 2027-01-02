@@ -2,11 +2,7 @@ package dev.lanhuo.anvilautotree.net;
 
 import com.mojang.datafixers.util.Either;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
-import java.util.Optional;
-import java.util.Map;
-import java.util.HashMap;
 import dev.lanhuo.anvilautotree.craft.RecipePreference;
-import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.network.RegistryFriendlyByteBuf;
@@ -14,6 +10,11 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
 import net.minecraft.resources.ResourceLocation;
+
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Optional;
+import java.util.UUID;
 
 /**
  * 客户端请求：对终端中当前展示的配方做一次自动补料。
@@ -25,11 +26,18 @@ import net.minecraft.resources.ResourceLocation;
  * @param requestId 客户端用于匹配预览或作业回执的编号
  * @param toGrid 确认超维批量订单后把成品放入合成栏
  * @param storageId 规划时为空，确认执行时为玩家预览的存储
+ * @param preferences 本单指定、默认配方、选材与交付选项
  */
 public record CraftRequestPayload(
-    Either<BlockPos, UUID> source, ResourceLocation recipeId, boolean stonecutter, Optional<UUID> storageId, int quantity, int requestId, boolean toGrid, Map<String, ResourceLocation> preferences
-)
-    implements CustomPacketPayload {
+    Either<BlockPos, UUID> source,
+    ResourceLocation recipeId,
+    boolean stonecutter,
+    Optional<UUID> storageId,
+    int quantity,
+    int requestId,
+    boolean toGrid,
+    Map<String, ResourceLocation> preferences
+) implements CustomPacketPayload {
     public static final Type<CraftRequestPayload> TYPE = new Type<>(
         ResourceLocation.fromNamespaceAndPath(AnvilAutoTree.MOD_ID, "craft_request")
     );

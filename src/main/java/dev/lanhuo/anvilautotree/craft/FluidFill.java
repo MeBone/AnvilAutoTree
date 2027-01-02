@@ -2,14 +2,15 @@ package dev.lanhuo.anvilautotree.craft;
 
 import dev.dubhe.anvilcraft.api.StoragePortManager;
 import dev.dubhe.anvilcraft.api.fluid.FluidHandlerWrapper;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.UUID;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.neoforged.neoforge.fluids.FluidStack;
-import net.neoforged.neoforge.fluids.FluidUtil;
 import net.neoforged.neoforge.fluids.FluidType;
+import net.neoforged.neoforge.fluids.FluidUtil;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
 
 record FluidFill(UUID storage, FluidStack fluid, ItemStack container, ItemStack result, int available) {
     static ItemStack remainder(ItemStack stack) {

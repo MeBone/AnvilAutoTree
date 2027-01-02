@@ -2,7 +2,6 @@ package dev.lanhuo.anvilautotree.compat;
 
 import dev.lanhuo.anvilautotree.client.AutoCraftClient;
 import dev.lanhuo.anvilautotree.client.AutoCraftTransferError;
-import java.util.Optional;
 import mezz.jei.api.constants.RecipeTypes;
 import mezz.jei.api.gui.ingredient.IRecipeSlotsView;
 import mezz.jei.api.recipe.RecipeType;
@@ -15,6 +14,8 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.MenuType;
 import net.minecraft.world.item.crafting.RecipeHolder;
+
+import java.util.Optional;
 
 /** Uses the recipe handler selected by JEI, including its native inventory and grid semantics. */
 public final class StorageRecipeTransfer<C extends AbstractContainerMenu, R> implements IRecipeTransferHandler<C, R> {
@@ -37,7 +38,7 @@ public final class StorageRecipeTransfer<C extends AbstractContainerMenu, R> imp
             .orElse(handler);
     }
 
-    static Optional<BlockPos> sourcePosition(AbstractContainerMenu menu) {
+    public static Optional<BlockPos> sourcePosition(AbstractContainerMenu menu) {
         return EmiMenuSource.position(menu);
     }
 

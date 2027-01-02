@@ -1,10 +1,11 @@
 package dev.lanhuo.anvilautotree.client;
 
 import dev.lanhuo.anvilautotree.client.CraftTreeIcons.Opener;
-import java.util.Optional;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.Optional;
 
 /** Plasticraft provides material and dye on its screen, including for inventory crates. */
 final class PlasticCrateThemes {
@@ -25,9 +26,9 @@ final class PlasticCrateThemes {
                 var id = products.getField("CRATE_ID");
                 var factory = Class.forName("dev.anvilcraft.plasticraft.item.MoldedPlasticDemoItemStacks");
                 Object result = color == null
-                    ? factory.getMethod("product",material.getType(),id.getType()).invoke(null,value,id.get(null))
-                    : factory.getMethod("product",material.getType(),id.getType(),dye.getType())
-                        .invoke(null,value,id.get(null),color);
+                    ? factory.getMethod("product", material.getType(), id.getType()).invoke(null, value, id.get(null))
+                    : factory.getMethod("product", material.getType(), id.getType(), dye.getType())
+                        .invoke(null, value, id.get(null), color);
                 if (result instanceof Optional<?> item && item.orElse(null) instanceof ItemStack icon)
                     stack = icon.copyWithCount(1);
             } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
@@ -36,8 +37,8 @@ final class PlasticCrateThemes {
             int tint = -1;
             try {
                 var palette = Class.forName("dev.anvilcraft.plasticraft.client.renderer.PlasticPaletteTintManager");
-                tint = (Integer) palette.getMethod("tint",material.getType(),dye.getType())
-                    .invoke(palette.getField("INSTANCE").get(null),value,color);
+                tint = (Integer) palette.getMethod("tint", material.getType(), dye.getType())
+                    .invoke(palette.getField("INSTANCE").get(null), value, color);
             } catch (ReflectiveOperationException | LinkageError | RuntimeException ignored) {
                 // A missing palette still allows the base material texture.
             }

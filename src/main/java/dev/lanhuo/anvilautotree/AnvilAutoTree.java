@@ -4,9 +4,18 @@ import com.mojang.logging.LogUtils;
 import dev.lanhuo.anvilautotree.block.TranscendentPigBlock;
 import dev.lanhuo.anvilautotree.block.TranscendentPigBlockEntity;
 import dev.lanhuo.anvilautotree.craft.CraftJobManager;
-import dev.lanhuo.anvilautotree.item.ProcessBoxItem;
 import dev.lanhuo.anvilautotree.craft.StandaloneProcessingProvider;
+import dev.lanhuo.anvilautotree.item.ProcessBoxItem;
+import dev.lanhuo.anvilautotree.item.TranscendentPigItem;
 import dev.lanhuo.anvilautotree.net.ModPayloads;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.SoundType;
+import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockBehaviour;
+import net.minecraft.world.level.material.MapColor;
+import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.bus.api.IEventBus;
 import net.neoforged.fml.ModContainer;
 import net.neoforged.fml.common.Mod;
@@ -14,14 +23,6 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.common.NeoForge;
 import net.neoforged.neoforge.event.server.ServerStoppingEvent;
 import net.neoforged.neoforge.event.tick.ServerTickEvent;
-import net.minecraft.resources.ResourceLocation;
-import net.minecraft.core.registries.Registries;
-import net.minecraft.world.item.BlockItem;
-import net.minecraft.world.level.block.SoundType;
-import net.minecraft.world.level.block.entity.BlockEntityType;
-import net.minecraft.world.level.block.state.BlockBehaviour;
-import net.minecraft.world.level.material.MapColor;
-import net.minecraft.world.level.material.PushReaction;
 import net.neoforged.neoforge.registries.DeferredBlock;
 import net.neoforged.neoforge.registries.DeferredHolder;
 import net.neoforged.neoforge.registries.DeferredItem;
@@ -47,10 +48,11 @@ public final class AnvilAutoTree {
     public static final DeferredItem<ProcessBoxItem> PROCESS_BOX =
         ITEMS.registerItem("process_box", ProcessBoxItem::new, new net.minecraft.world.item.Item.Properties().stacksTo(1));
     public static final DeferredItem<BlockItem> PIG =
-        ITEMS.registerItem(PIG_ID, p -> new BlockItem(PIG_BLOCK.get(), p));
+        ITEMS.registerItem(PIG_ID, p -> new TranscendentPigItem(PIG_BLOCK.get(), p));
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<TranscendentPigBlockEntity>> PIG_ENTITY =
         BLOCK_ENTITIES.register(PIG_ID, () -> BlockEntityType.Builder.of(TranscendentPigBlockEntity::new, PIG_BLOCK.get()).build(null));
-    public static final ResourceLocation PIG_RECIPE = PIG.getId();
+    public static final ResourceLocation PIG_RECIPE = ResourceLocation.fromNamespaceAndPath(
+        MOD_ID, "anvil_collision/transcendence_anvil_and_resentful_amber_block_256");
 
     public AnvilAutoTree(IEventBus modBus, ModContainer container) {
         BLOCKS.register(modBus);

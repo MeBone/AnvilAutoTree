@@ -6,16 +6,9 @@ import dev.dubhe.anvilcraft.recipe.anvil.wrap.ItemCrushRecipe;
 import dev.lanhuo.anvilautotree.craft.RecipeData;
 import dev.lanhuo.anvilautotree.craft.StackKey;
 import dev.lanhuo.anvilautotree.craft.StandaloneProcessingProvider;
-import java.util.ArrayList;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.List;
-import java.util.Map;
-import java.util.Set;
-import java.util.WeakHashMap;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.ShapedRecipe;
 import net.minecraft.world.item.crafting.ShapelessRecipe;
@@ -24,11 +17,21 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.loot.providers.number.BinomialDistributionGenerator;
 import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.WeakHashMap;
+
 /** Lossless, single-material conversions, rebuilt only when synced recipes change. */
 final class ReversibleRecipes {
     record Edge(ResourceLocation recipe, StackKey output, StackKey input) {}
     private record Conversion(Edge edge, int consumed, int produced) {}
-    private static final Map<java.util.Collection<net.minecraft.world.item.crafting.RecipeHolder<?>>, Set<Edge>> CACHE = Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<Collection<RecipeHolder<?>>, Set<Edge>> CACHE = Collections.synchronizedMap(new WeakHashMap<>());
 
     private ReversibleRecipes() {}
 

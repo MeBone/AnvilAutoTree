@@ -3,9 +3,7 @@ package dev.lanhuo.anvilautotree.mixin;
 import dev.emi.emi.api.recipe.EmiRecipe;
 import dev.emi.emi.api.stack.EmiStack;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
-import java.util.ArrayList;
-import java.util.List;
-import net.minecraft.world.item.Items;
+import dev.lanhuo.anvilautotree.compat.PigAmber;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Pseudo;
 import org.spongepowered.asm.mixin.Unique;
@@ -13,7 +11,10 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
-/** Preserve EMI's id lookup for transfer while limiting discovery to egg usages. */
+import java.util.ArrayList;
+import java.util.List;
+
+/** Apply the same discovery rule to collision recipes exposed through EMI bridges. */
 @Pseudo
 @Mixin(targets = "dev.emi.emi.registry.EmiRecipes$Manager", remap = false)
 abstract class EmiPigVisibilityMixin {
@@ -31,7 +32,7 @@ abstract class EmiPigVisibilityMixin {
 
     @Inject(method = "getRecipesByInput", at = @At("RETURN"), cancellable = true, require = 0)
     private void anvilautotree$usages(EmiStack input, CallbackInfoReturnable<List<EmiRecipe>> result) {
-        if (!input.getItemStack().is(Items.PIG_SPAWN_EGG)) anvilautotree$hidePig(result);
+        if (!PigAmber.matches(input.getItemStack())) anvilautotree$hidePig(result);
     }
 
     @Inject(method = "getRecipesByOutput", at = @At("RETURN"), cancellable = true, require = 0)

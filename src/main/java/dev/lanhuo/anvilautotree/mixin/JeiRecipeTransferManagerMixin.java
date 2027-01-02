@@ -1,7 +1,6 @@
 package dev.lanhuo.anvilautotree.mixin;
 
 import dev.lanhuo.anvilautotree.compat.StorageRecipeTransfer;
-import java.util.Optional;
 import mezz.jei.api.recipe.category.IRecipeCategory;
 import mezz.jei.api.recipe.transfer.IRecipeTransferHandler;
 import net.minecraft.world.inventory.AbstractContainerMenu;
@@ -9,6 +8,8 @@ import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
+
+import java.util.Optional;
 
 @Mixin(targets = "mezz.jei.library.recipes.RecipeTransferManager", remap = false)
 abstract class JeiRecipeTransferManagerMixin {

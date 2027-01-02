@@ -9,14 +9,6 @@ import dev.dubhe.anvilcraft.recipe.anvil.wrap.AbstractProcessRecipe;
 import dev.dubhe.anvilcraft.recipe.anvil.wrap.BlockCrushRecipe;
 import dev.dubhe.anvilcraft.recipe.multiblock.IMultiblockRecipe;
 import dev.lanhuo.anvilautotree.api.ProcessingIntegration;
-import java.util.ArrayList;
-import java.util.Arrays;
-import java.util.Collection;
-import java.util.Collections;
-import java.util.HashMap;
-import java.util.List;
-import java.util.Map;
-import java.util.WeakHashMap;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.AbstractCookingRecipe;
@@ -29,6 +21,15 @@ import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.loot.providers.number.BinomialDistributionGenerator;
 import net.minecraft.world.level.storage.loot.providers.number.ConstantValue;
 import net.minecraft.world.level.storage.loot.providers.number.NumberProvider;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.WeakHashMap;
 
 /** Reads processing recipes that can be represented by a package of items without a golem. */
 public final class StandaloneProcessingProvider implements ProcessingIntegration.Provider {
@@ -152,6 +153,8 @@ public final class StandaloneProcessingProvider implements ProcessingIntegration
     }
 
     private static Parts collision(AnvilCollisionCraftRecipe recipe) {
+        // A plain block stack cannot represent a captured mob. Leave these collisions to the native recipe.
+        if (recipe.hitBlock().requiresBlockEntity()) return null;
         var slots = new ArrayList<List<ItemStack>>();
         slots.add(blockOptions(recipe.anvil()));
         slots.add(blockOptions(recipe.hitBlock()));
