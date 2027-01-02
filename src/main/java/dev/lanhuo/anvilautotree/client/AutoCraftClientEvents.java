@@ -1,5 +1,6 @@
 package dev.lanhuo.anvilautotree.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.EditBox;
@@ -12,12 +13,9 @@ import net.neoforged.fml.common.EventBusSubscriber;
 import net.neoforged.neoforge.client.event.ClientTickEvent;
 import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.client.event.ScreenEvent;
-import com.mojang.blaze3d.platform.InputConstants;
 
 /**
  * 客户端事件：tick 驱动，以及合成树侧边栏的绘制与输入拦截。
- *
- * <p>重放 JEI 转移需要逐 tick 轮询，因为存储快照是异步分页拉取的。</p>
  *
  * <p>侧边栏不再替换当前界面，而是挂在 {@link ScreenEvent.Render.Post} 上叠加绘制；输入事件在
  * {@code Pre} 阶段判断命中面板后取消，避免点击穿透到 JEI 配方界面或终端容器界面。</p>
@@ -34,8 +32,11 @@ public final class AutoCraftClientEvents {
         }
     }
 
+    private static boolean checkedKey;
+
     @SubscribeEvent
     public static void onClientTick(ClientTickEvent.Post event) {
+        if (!checkedKey && Minecraft.getInstance().isGameLoadFinished()) checkedKey = AutoCraftClientConfig.migrateRestockKey();
         AutoCraftClient.tick();
     }
 

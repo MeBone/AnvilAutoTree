@@ -3,12 +3,16 @@
   "minVersion": "0.8",
   "package": "dev.lanhuo.anvilautotree.mixin",
   "mixins": [
-    "StorageStationMixin"
+    "StorageStationMixin",
+    "RodMaterialsMixin",
+    "BuildingRodMixin"
   ],
   "injectors": {
     "defaultRequire": 1
   },
   "client": [
-    "JeiPigVisibilityMixin"
+    "JeiPigVisibilityMixin",
+    "JeiPigCollisionMixin",
+    "BuildingRodHintMixin"
   ]
 }

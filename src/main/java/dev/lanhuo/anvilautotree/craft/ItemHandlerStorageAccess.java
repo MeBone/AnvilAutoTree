@@ -1,5 +1,6 @@
 package dev.lanhuo.anvilautotree.craft;
 
+import dev.dubhe.anvilcraft.api.itemhandler.unlimited.OverflowDisposalItemStacksResourceHandler;
 import dev.dubhe.anvilcraft.api.itemhandler.unlimited.UnlimitedItemStacksResourceHandler;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.transfer.item.ItemResource;
@@ -47,11 +48,11 @@ public final class ItemHandlerStorageAccess implements StorageAccess {
         try (var transaction = Transaction.openRoot()) {
             var resource = ItemResource.of(stack);
             // Overflow disposal reports discarded items as inserted. Only credit the actual increase.
-            boolean disposal = handler instanceof dev.dubhe.anvilcraft.api.itemhandler.unlimited.OverflowDisposalItemStacksResourceHandler crate
+            boolean disposal = handler instanceof OverflowDisposalItemStacksResourceHandler crate
                 && crate.isDispose();
             long before = disposal ? handler.count(resource) : 0;
             int inserted = handler.insert(resource, stack.getCount(), transaction);
-            if (disposal) inserted = Math.clamp(handler.count(resource)-before,0,inserted);
+            if (disposal) inserted = Math.clamp(handler.count(resource) - before, 0, inserted);
             transaction.commit();
             return stack.copyWithCount(stack.getCount() - inserted);
         }

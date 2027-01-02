@@ -1,16 +1,19 @@
 package dev.lanhuo.anvilautotree.client;
 
+import com.mojang.blaze3d.platform.InputConstants;
 import dev.lanhuo.anvilautotree.net.CraftNodePayload;
 import dev.lanhuo.anvilautotree.net.StorageKind;
-import java.util.List;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.CommonComponents;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.Items;
-import com.mojang.blaze3d.platform.InputConstants;
+
+import java.util.List;
 
 final class CraftTreeLayoutScreen extends Screen {
     private static final Identifier TERMINAL = Identifier.fromNamespaceAndPath(
@@ -55,7 +58,7 @@ final class CraftTreeLayoutScreen extends Screen {
     public void extractRenderState(GuiGraphicsExtractor graphics) {
         graphics.fill(0, 0, width, height, 0xFF272831);
         if (minecraft.getResourceManager().getResource(TERMINAL).isPresent()) {
-            graphics.blit(net.minecraft.client.gui.GuiPipeline.TEXTURED, TERMINAL, (width - TERMINAL_WIDTH) / 2, (height - TERMINAL_HEIGHT) / 2,
+            graphics.blit(GuiPipeline.TEXTURED, TERMINAL, (width - TERMINAL_WIDTH) / 2, (height - TERMINAL_HEIGHT) / 2,
                 0, 0, TERMINAL_WIDTH, TERMINAL_HEIGHT, 512, 256);
         }
         preview.render(graphics, graphics.mouseX(), graphics.mouseY());
@@ -88,17 +91,17 @@ final class CraftTreeLayoutScreen extends Screen {
     }
 
     @Override
-    public boolean mouseClicked(net.minecraft.client.input.MouseButtonEvent event, boolean doubleClick) {
+    public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
         return super.mouseClicked(event, doubleClick) || preview.mousePressed(event.x(), event.y(), event.button());
     }
 
     @Override
-    public boolean mouseDragged(net.minecraft.client.input.MouseButtonEvent event, double deltaX, double deltaY) {
+    public boolean mouseDragged(MouseButtonEvent event, double deltaX, double deltaY) {
         return preview.mouseDragged(event.x(), event.y(), event.button()) || super.mouseDragged(event, deltaX, deltaY);
     }
 
     @Override
-    public boolean mouseReleased(net.minecraft.client.input.MouseButtonEvent event) {
+    public boolean mouseReleased(MouseButtonEvent event) {
         return preview.mouseReleased(event.x(), event.y(), event.button()) || super.mouseReleased(event);
     }
 

@@ -1,14 +1,16 @@
 package dev.lanhuo.anvilautotree.net;
 
 import dev.lanhuo.anvilautotree.craft.CraftTreeNode;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Optional;
-import net.minecraft.resources.Identifier;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
+import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
 
 /**
  * 合成树的网络节点：以「父节点下标 + 自身数据」的扁平列表传输，客户端再还原成树。
@@ -29,6 +31,7 @@ public record CraftNodePayload(
     boolean missing,
     Optional<Identifier> recipeId
 ) {
+    public static final int MAX_PREVIEW_NODES = 8192;
     public CraftNodePayload(int parent, ItemStack stack, long required, long stored, int crafts, boolean missing) {
         this(parent, stack, required, stored, crafts, missing, Optional.empty());
     }
@@ -63,24 +66,29 @@ public record CraftNodePayload(
     );
 
     public static final StreamCodec<RegistryFriendlyByteBuf, List<CraftNodePayload>> LIST_STREAM_CODEC =
-        STREAM_CODEC.apply(ByteBufCodecs.list(512));
+        STREAM_CODEC.apply(ByteBufCodecs.list(MAX_PREVIEW_NODES));
 
     /**
      * 把规划器产出的树拍平成节点列表。
      */
     public static List<CraftNodePayload> flatten(CraftTreeNode root) {
         List<CraftNodePayload> nodes = new ArrayList<>();
-        if (root != null) {
-            append(root, -1, nodes);
+        if (root == null) return nodes;
+        record Pending(CraftTreeNode node, int parent) {}
+        var pending = new ArrayDeque<Pending>();
+        pending.add(new Pending(root, -1));
+        // Keep blueprint targets and direct materials first. One extra node signals folding.
+        while (!pending.isEmpty()) {
+            var next = pending.removeFirst();
+            var node = next.node();
+            int index = nodes.size();
+            nodes.add(new CraftNodePayload(next.parent(), node.stack(), node.required(), node.stored(),
+                node.crafts(), node.missing(), node.recipeId()));
+            for (var child : node.children()) {
+                if (nodes.size() + pending.size() >= MAX_PREVIEW_NODES + 1) break;
+                pending.addLast(new Pending(child, index));
+            }
         }
         return nodes;
-    }
-
-    private static void append(CraftTreeNode node, int parent, List<CraftNodePayload> out) {
-        int index = out.size();
-        out.add(new CraftNodePayload(parent, node.stack(), node.required(), node.stored(), node.crafts(), node.missing(), node.recipeId()));
-        for (CraftTreeNode child : node.children()) {
-            append(child, index, out);
-        }
     }
 }

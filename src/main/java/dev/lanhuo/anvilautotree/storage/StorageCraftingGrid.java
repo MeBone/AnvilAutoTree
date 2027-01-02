@@ -2,17 +2,11 @@ package dev.lanhuo.anvilautotree.storage;
 
 import dev.dubhe.anvilcraft.rpc.StorageServerStub;
 import dev.dubhe.anvilcraft.saved.storage.BaseStorage;
-import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.CraftingStorage;
+import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import dev.lanhuo.anvilautotree.craft.StackKey;
 import dev.lanhuo.anvilautotree.craft.StorageAccess;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.List;
-import java.util.Optional;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.server.level.ServerPlayer;
@@ -20,6 +14,13 @@ import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.crafting.CraftingInput;
 import net.minecraft.world.item.crafting.CraftingRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Optional;
 
 /** Uses the same crafting-grid target as AnvilCraft's own transfer. */
 public final class StorageCraftingGrid {
@@ -142,40 +143,40 @@ public final class StorageCraftingGrid {
     record Crates(List<BaseStorage<?>> inputs, List<BaseStorage<?>> outputs) {}
 
     Optional<Crates> crates(BaseStorage<?> expected) {
-        if (View.ACCESS==null) return Optional.empty();
+        if (View.ACCESS == null) return Optional.empty();
         try {
-            Object view=View.ACCESS.view.get(target);
-            var inputs=members(View.ACCESS.inputs.get(view));
-            var outputs=members(View.ACCESS.outputs.get(view));
-            if (inputs.isEmpty() || inputs.getLast()!=expected || outputs.isEmpty()
+            Object view = View.ACCESS.view.get(target);
+            var inputs = members(View.ACCESS.inputs.get(view));
+            var outputs = members(View.ACCESS.outputs.get(view));
+            if (inputs.isEmpty() || inputs.getLast() != expected || outputs.isEmpty()
                 || !inputs.containsAll(outputs)) return Optional.empty();
-            return Optional.of(new Crates(inputs,outputs));
+            return Optional.of(new Crates(inputs, outputs));
         } catch (ReflectiveOperationException | RuntimeException e) {
             return Optional.empty();
         }
     }
 
     private static List<BaseStorage<?>> members(Object field) {
-        var unique = new LinkedHashMap<java.util.UUID,BaseStorage<?>>();
+        var unique = new LinkedHashMap<java.util.UUID, BaseStorage<?>>();
         if (field instanceof List<?> list) for (var entry:list) {
             if (!(entry instanceof CrateStorage box)) return List.of();
             unique.remove(box.getId());
-            unique.put(box.getId(),box);
+            unique.put(box.getId(), box);
         }
         return List.copyOf(unique.values());
     }
 
     // Independent discovery keeps the other stations usable on a changed crate API.
-    private record View(Field view,Field inputs,Field outputs) {
-        static final View ACCESS=find();
+    private record View(Field view, Field inputs, Field outputs) {
+        static final View ACCESS = find();
         static View find() {
-            if (StorageCraftingGrid.ACCESS==null) return null;
+            if (StorageCraftingGrid.ACCESS == null) return null;
             try {
-                var view=StorageCraftingGrid.ACCESS.resolve().getReturnType().getDeclaredField("view");
-                var inputs=view.getType().getDeclaredField("storages");
-                var outputs=view.getType().getDeclaredField("destinations");
-                for (var member:List.of(view,inputs,outputs)) member.setAccessible(true);
-                return new View(view,inputs,outputs);
+                var view = StorageCraftingGrid.ACCESS.resolve().getReturnType().getDeclaredField("view");
+                var inputs = view.getType().getDeclaredField("storages");
+                var outputs = view.getType().getDeclaredField("destinations");
+                for (var member:List.of(view, inputs, outputs)) member.setAccessible(true);
+                return new View(view, inputs, outputs);
             } catch (ReflectiveOperationException | RuntimeException e) { return null; }
         }
     }

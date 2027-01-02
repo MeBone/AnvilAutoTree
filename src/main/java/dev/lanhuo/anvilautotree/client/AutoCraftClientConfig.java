@@ -1,10 +1,6 @@
 package dev.lanhuo.anvilautotree.client;
 
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
-import dev.lanhuo.anvilautotree.craft.RecipePreference;
-import java.util.LinkedHashMap;
-import java.util.List;
-import net.minecraft.resources.Identifier;
 import net.minecraft.client.renderer.Rect2i;
 import net.neoforged.api.distmarker.Dist;
 import net.neoforged.fml.ModContainer;
@@ -13,6 +9,8 @@ import net.neoforged.fml.config.ModConfig;
 import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 import net.neoforged.neoforge.client.gui.IConfigScreenFactory;
 import net.neoforged.neoforge.common.ModConfigSpec;
+
+import java.util.List;
 
 @Mod(value = AnvilAutoTree.MOD_ID, dist = Dist.CLIENT)
 public final class AutoCraftClientConfig {
@@ -25,7 +23,8 @@ public final class AutoCraftClientConfig {
     static final ModConfigSpec.IntValue Y;
     private static final ModConfigSpec SPEC;
     private static final ModConfigSpec.BooleanValue USE_INVENTORY;
-    private static final ModConfigSpec.ConfigValue<List<? extends String>> RECIPE_PREFERENCES;
+    private static final ModConfigSpec.BooleanValue RESTOCK_KEY_MIGRATED;
+    private static final ModConfigSpec.ConfigValue<List<? extends String>> DEFAULT_RECIPES;
 
     static {
         ModConfigSpec.Builder builder = new ModConfigSpec.Builder();
@@ -37,9 +36,16 @@ public final class AutoCraftClientConfig {
         Y = builder.comment("Distance from the top edge in GUI pixels; -1 centers vertically.")
             .defineInRange("y", AUTO_POSITION, AUTO_POSITION, 4096);
         builder.pop();
-        RECIPE_PREFERENCES = builder.defineListAllowEmpty("recipePreferences", List.of(),
+        // Legacy selections may include cancellations and stock-dependent ingredients. Never import them as defaults.
+        builder.defineListAllowEmpty("recipePreferences", List.of(), () -> "",
             value -> value instanceof String entry && entry.length() <= 768);
-        USE_INVENTORY = builder.comment("Use ingredients from your inventory after storage items run out.").define("useInventoryIngredients", false);
+        DEFAULT_RECIPES = builder.comment("Starred recipes, one output item ID=recipe ID per entry.")
+            .defineListAllowEmpty("defaultRecipes", List.of(), () -> "",
+                value -> value instanceof String entry && entry.length() <= 768);
+        USE_INVENTORY = builder.comment("Use ingredients from your inventory after storage items run out.")
+            .define("useInventoryIngredients", false);
+        RESTOCK_KEY_MIGRATED = builder.comment("One-time correction for the 26.4.1 beta mouse button numbering.")
+            .define("restockKeyMigrated", false);
         SPEC = builder.build();
     }
 
@@ -51,24 +57,22 @@ public final class AutoCraftClientConfig {
                 : new ConfigurationScreen.ConfigurationSectionScreen(root, type, config, title)));
     }
 
-    // Keep the legacy TOML key registered, but do not pin future orders to old stock.
-    private static final LinkedHashMap<String, Identifier> choices = new LinkedHashMap<>();
-
-    static LinkedHashMap<String, Identifier> recipePreferences() {
-        return new LinkedHashMap<>(choices);
+    static boolean migrateRestockKey() {
+        if (!SPEC.isLoaded()) return false;
+        if (RESTOCK_KEY_MIGRATED.get()) return true;
+        BlueprintRestockKey.migrateBetaDefault();
+        RESTOCK_KEY_MIGRATED.set(true);
+        SPEC.save();
+        return true;
     }
 
-    static void clearRecipePreferences() {
-        choices.clear();
+    static List<? extends String> defaultRecipes() {
+        return DEFAULT_RECIPES.get();
     }
 
-    static void saveRecipePreference(java.util.List<String> keys, Identifier selection) {
-        var preferences = choices;
-        keys.forEach(preferences::remove);
-        if (selection != null) {
-            if (preferences.size() >= RecipePreference.MAX_ENTRIES) preferences.pollFirstEntry();
-            preferences.put(keys.getFirst(), selection);
-        }
+    static void saveDefaultRecipes(List<String> defaults) {
+        DEFAULT_RECIPES.set(defaults);
+        SPEC.save();
     }
 
     static boolean useInventory() {

@@ -4,12 +4,18 @@ import dev.dubhe.anvilcraft.block.container.storage.HyperdimensionStorageStation
 import dev.dubhe.anvilcraft.block.entity.storage.HyperdimensionStorageStationBlockEntity;
 import dev.dubhe.anvilcraft.block.entity.storage.StorageBlockEntity;
 import dev.dubhe.anvilcraft.block.state.Cube3x3PartHalf;
-import java.util.*;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.Block;
+
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.WeakHashMap;
 
 public final class SmithingStations {
     enum Kind { ROYAL, EMBER, FROST }
@@ -48,11 +54,11 @@ public final class SmithingStations {
         Table found = null;
         for (var world : level.getServer().getAllLevels()) {
             for (var origin : loaded(world)) {
-                if (!world.hasChunkAt(origin) || !(world.getBlockEntity(origin) instanceof HyperdimensionStorageStationBlockEntity station)
+                if (!world.isLoaded(origin) || !(world.getBlockEntity(origin) instanceof HyperdimensionStorageStationBlockEntity station)
                         || !id.equals(station.getId()) || station.isRemoved()) continue;
                 for (var part : Cube3x3PartHalf.values()) {
                     var pos = origin.offset(part.getOffsetX(), part.getOffsetY(), part.getOffsetZ());
-                    if (!world.hasChunkAt(pos)) continue;
+                    if (!world.isLoaded(pos)) continue;
                     var state = world.getBlockState(pos);
                     if (!(state.getBlock() instanceof HyperdimensionStorageStationBlock block)
                             || !block.getMainPartPos(pos, state).equals(origin)) continue;
@@ -62,7 +68,7 @@ public final class SmithingStations {
                         int z = part.getOffsetZ() + dir.getStepZ();
                         if (Math.abs(x) <= 1 && y >= 0 && y <= 2 && Math.abs(z) <= 1) continue;
                         var next = pos.relative(dir);
-                        if (!world.hasChunkAt(next)) continue;
+                        if (!world.isLoaded(next)) continue;
                         var match = table(world.getBlockState(next).getBlock(), kind);
                         if (match == null) continue;
                         if (match.builtIn()) return match;

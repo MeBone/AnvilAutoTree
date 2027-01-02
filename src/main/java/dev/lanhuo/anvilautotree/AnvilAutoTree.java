@@ -4,9 +4,12 @@ import com.mojang.logging.LogUtils;
 import dev.lanhuo.anvilautotree.block.TranscendentPigBlock;
 import dev.lanhuo.anvilautotree.block.TranscendentPigBlockEntity;
 import dev.lanhuo.anvilautotree.craft.CraftJobManager;
+import dev.lanhuo.anvilautotree.craft.StandaloneProcessingProvider;
+import dev.lanhuo.anvilautotree.item.ProcessBoxItem;
 import dev.lanhuo.anvilautotree.net.ModPayloads;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
+import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 import net.minecraft.world.level.block.sounds.BlockSoundSets;
@@ -44,19 +47,24 @@ public final class AnvilAutoTree {
             .overrideDescription("item." + MOD_ID + "." + PIG_ID));
     // Retain the old item id, translation key, and item model for existing stacks.
     public static final DeferredItem<BlockItem> PIG =
-        ITEMS.registerItem(PIG_ID, p -> new BlockItem(PIG_BLOCK.get(), p.useItemDescriptionPrefix()));
+        ITEMS.registerItem(PIG_ID, p -> new BlockItem(PIG_BLOCK.get(), p.useItemDescriptionPrefix().equippable(EquipmentSlot.HEAD)));
+    public static final DeferredItem<ProcessBoxItem> PROCESS_BOX =
+        ITEMS.registerItem("process_box", ProcessBoxItem::new, properties -> properties.stacksTo(1));
     public static final DeferredHolder<BlockEntityType<?>, BlockEntityType<TranscendentPigBlockEntity>> PIG_ENTITY =
         BLOCK_ENTITIES.register(PIG_ID, () -> new BlockEntityType<>(TranscendentPigBlockEntity::new, PIG_BLOCK.get()));
-    public static final Identifier PIG_RECIPE = PIG.getId();
+    public static final Identifier PIG_RECIPE = Identifier.fromNamespaceAndPath(
+        MOD_ID, "anvil_collision/transcendence_anvil_and_resentful_amber_block_256");
 
     public AnvilAutoTree(IEventBus modBus, ModContainer container) {
         BLOCKS.register(modBus);
         ITEMS.register(modBus);
         BLOCK_ENTITIES.register(modBus);
         container.registerConfig(ModConfig.Type.LOCAL, AutoCraftConfig.SPEC);
+        dev.lanhuo.anvilautotree.api.ProcessingIntegration.register(StandaloneProcessingProvider.INSTANCE);
         modBus.addListener(ModPayloads::register);
         NeoForge.EVENT_BUS.addListener(AnvilAutoTree::onServerTick);
         NeoForge.EVENT_BUS.addListener(AnvilAutoTree::onServerStopping);
+        NeoForge.EVENT_BUS.addListener(dev.lanhuo.anvilautotree.command.AutoTreeCommands::register);
     }
 
     private static void onServerTick(ServerTickEvent.Post event) {

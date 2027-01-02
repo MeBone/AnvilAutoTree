@@ -1,177 +1,352 @@
 package dev.lanhuo.anvilautotree.client;
 
-import dev.lanhuo.anvilautotree.craft.RecipeData;
-import dev.dubhe.anvilcraft.recipe.sync.RecipesRecord;
-import dev.lanhuo.anvilautotree.craft.RecipePreference;
+import dev.lanhuo.anvilautotree.AnvilAutoTree;
+import dev.lanhuo.anvilautotree.client.RecipeChoices.Choice;
+import dev.lanhuo.anvilautotree.client.RecipeChoices.Kind;
+import dev.lanhuo.anvilautotree.client.RecipeChoices.Page;
 import dev.lanhuo.anvilautotree.net.CraftNodePayload;
-import java.util.ArrayList;
-import java.util.Optional;
-import java.util.LinkedHashMap;
-import java.util.List;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.Font;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.GuiPipeline;
 import net.minecraft.client.renderer.Rect2i;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
-import net.minecraft.world.item.crafting.RecipeHolder;
+import net.minecraft.world.item.Items;
 import net.neoforged.fml.ModList;
 
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+
+import static dev.lanhuo.anvilautotree.client.RecipeChoices.text;
+
 final class RecipeChoicesWindow {
-    private static final int ROW_HEIGHT = 22;
-    private final List<Choice> choices;
+    private static final int HEADER = 30, FOOTER = 30, MAX_ROWS = 7;
+    private static final int INK = 0xFF242327, GREEN = 0xFF205138, BLUE = 0xFF204F78, PURPLE = 0xFF5A337C;
+    private static final int STAR_WIDTH = 22;
+    private static final int STAR_START = MAX_ROWS + 5;
+    private static final Identifier STAR = Identifier.fromNamespaceAndPath(AnvilAutoTree.MOD_ID, "recipe_default");
+    private static final Identifier STAR_OFF = Identifier.fromNamespaceAndPath(AnvilAutoTree.MOD_ID, "recipe_default_off");
+    private static final ItemStack TABLE = new ItemStack(Items.CRAFTING_TABLE);
+    private static final ItemStack CUTTER = new ItemStack(Items.STONECUTTER);
+    private static final ItemStack ANVIL = new ItemStack(Items.ANVIL);
+    private final List<Page> pages;
     private final AnvilLibWindow renderer;
+    private List<Choice> choices;
     private Rect2i bounds;
-    private int offset;
-    private int rows;
-    private int screenWidth;
-    private int screenHeight;
+    private int page, offset, rows, rowHeight, screenWidth, screenHeight;
 
-    private final java.util.Map<String, List<String>> grouped;
-
-    private RecipeChoicesWindow(List<Choice> choices, java.util.Map<String, List<String>> grouped) {
-        this.grouped = grouped;
-        this.choices = choices;
-        renderer = ModList.get().isLoaded("anvillib_ui") ? new AnvilLibWindow(Math.min(8, choices.size())) : null;
+    private RecipeChoicesWindow(List<Page> pages) {
+        this.pages = pages;
+        choices = pages.getFirst().choices();
+        renderer = ModList.get().isLoaded("anvillib_ui") ? new AnvilLibWindow(STAR_START + MAX_ROWS) : null;
     }
 
     static RecipeChoicesWindow open(CraftNodePayload parent, CraftNodePayload child) {
         var level = Minecraft.getInstance().level;
         if (level == null) return null;
-        var manager = RecipesRecord.getRecipes(level);
-        if (manager == null) return null;
-        var preferences = AutoCraftClientConfig.recipePreferences();
-        var choices = new ArrayList<Choice>();
-        var grouped = new java.util.HashMap<String, List<String>>();
-        var parentRecipe = parent.recipeId().map(RecipeData::key).map(manager::byKey).orElse(null);
-        if (parentRecipe != null && RecipePreference.supports(parentRecipe.value())) {
-            var ingredients = RecipeData.ingredients(parentRecipe.value());
-            for (int slot = 0; slot < ingredients.size(); slot++) {
-                var slots = RecipePreference.group(parentRecipe.value(), slot);
-                if (slots.getFirst() != slot) continue;
-                var options = new LinkedHashMap<Identifier, ItemStack>();
-                for (var item : ingredients.get(slot).stream().flatMap(ingredient -> RecipeData.options(ingredient, level).stream()).toList()) {
-                    options.putIfAbsent(RecipePreference.item(item), item);
-                }
-                if (options.size() < 2 || !options.containsKey(RecipePreference.item(child.stack()))) continue;
-                String key = RecipePreference.ingredient(parentRecipe.id().identifier(), slot);
-                var selected = RecipePreference.preferred(preferences, parentRecipe.id().identifier(), slots);
-                var keys = slots.stream().map(i -> RecipePreference.ingredient(parentRecipe.id().identifier(), i)).toList();
-                grouped.put(key, keys);
-                Component group = slots.size() == 1
-                    ? Component.translatable("anvilautotree.alternatives.slot", parent.stack().getHoverName(), slot + 1)
-                    : Component.translatable("anvilautotree.alternatives.group", parent.stack().getHoverName(), slots.size());
-                choices.add(automatic(key, group, selected));
-                options.forEach((id, stack) -> choices.add(new Choice(key, id, List.of(stack),
-                    stack.getHoverName(), group, id.equals(selected))));
-            }
-        }
-
-        addRecipes(choices, child, manager.values(), level, preferences);
-        if (parent.parent() < 0) addRecipes(choices, parent, manager.values(), level, preferences);
-        return choices.isEmpty() ? null : new RecipeChoicesWindow(choices, grouped);
+        var pages = RecipeChoices.collect(level, parent, child);
+        return pages.isEmpty() ? null : new RecipeChoicesWindow(pages);
     }
 
-    private static void addRecipes(List<Choice> choices, CraftNodePayload node, java.util.Collection<RecipeHolder<?>> recipes,
-                                   net.minecraft.world.level.Level level,
-                                   java.util.Map<String, Identifier> preferences) {
-        var matches = recipes.stream()
-            .filter(holder -> RecipePreference.supports(holder.value()) && ItemStack.isSameItemSameComponents(
-                RecipeData.result(holder.value(), level), node.stack()))
-            .sorted(java.util.Comparator.comparing(RecipeHolder::id)).toList();
-        if (matches.size() < 2) return;
-        String key = RecipePreference.recipe(node.stack());
-        Component group = Component.translatable("anvilautotree.alternatives.output", node.stack().getHoverName());
-        choices.add(automatic(key, group, preferences.get(key)));
-        for (var holder : matches) {
-            var inputs = RecipeData.ingredients(holder.value()).stream()
-                .flatMap(Optional::stream)
-                .flatMap(ingredient -> RecipeData.options(ingredient, level).stream().limit(1)).toList();
-            var label = inputs.isEmpty() ? Component.literal(holder.id().identifier().toString()) : inputs.getFirst().getHoverName();
-            choices.add(new Choice(key, holder.id().identifier(), inputs, label,
-                group.copy().append(" · ").append(holder.id().identifier().toString()), holder.id().identifier().equals(preferences.get(key))));
-        }
+    static RecipeChoicesWindow openOutput(CraftNodePayload node) {
+        return open(node, null);
     }
 
-    private static Choice automatic(String key, Component group, Identifier selected) {
-        return new Choice(key, null, List.of(), Component.translatable("anvilautotree.alternatives.automatic"), group, selected == null);
+    private int entries() { return pages.get(page).entries(); }
+
+    private static int heightOf(Page target) {
+        if (target.entries() > 0 && target.choices().getFirst().kind() == Kind.INGREDIENT) return 22;
+        return target.choices().stream().anyMatch(c -> c.fluid() != null) ? 32 : 30;
     }
 
     private void layout(int width, int height) {
         if (bounds != null && width == screenWidth && height == screenHeight) return;
         screenWidth = width;
         screenHeight = height;
-        rows = Math.min(Math.min(8, choices.size()), Math.max(1, (height - 50) / ROW_HEIGHT));
-        offset = Math.min(offset, choices.size() - rows);
-        int windowWidth = Math.min(252, width - 12);
-        int windowHeight = 39 + rows * ROW_HEIGHT;
-        bounds = new Rect2i((width - windowWidth) / 2, (height - windowHeight) / 2, windowWidth, windowHeight);
+        rowHeight = heightOf(pages.get(page));
+        int available = height - HEADER - FOOTER - 10;
+        int maxBody = 0;
+        for (var target : pages) {
+            int h = heightOf(target);
+            int count = Math.min(Math.min(MAX_ROWS, target.entries()), Math.max(1, available / h));
+            maxBody = Math.max(maxBody, count * h);
+        }
+        rows = Math.min(MAX_ROWS, Math.min(entries(), maxBody / rowHeight));
+        if (bounds == null) {
+            for (int i = 0; i < entries(); i++)
+                if (choices.get(i).current()) offset = Math.max(0, i - rows + 1);
+        }
+        offset = Math.clamp(offset, 0, entries() - rows);
+        int windowWidth = Math.min(302 + STAR_WIDTH + 2, width - 10);
+        // Keep the tabs stationary when switching between lists of different lengths.
+        bounds = new Rect2i((width - windowWidth) / 2, (available + 10 - maxBody) / 2,
+            windowWidth, HEADER + rows * rowHeight + FOOTER);
+        if (renderer != null) renderer.layoutFrame(bounds.getX(), bounds.getY(), windowWidth, bounds.getHeight());
+    }
+
+    // Up to three tabs fit side by side. Larger sets use previous/next arrows.
+    private Rect2i tab(int index) {
+        int x = bounds.getX() + 6, y = bounds.getY() + 5, width = bounds.getWidth() - 12;
+        if (pages.size() > 3) return new Rect2i(x + (index == 0 ? 0 : width - 20), y, 20, 21);
+        int cell = (width + 2) / pages.size();
+        return new Rect2i(x + index * cell, y, cell - 2, 21);
+    }
+
+    // Input and rendering share the same absolute indices. Actions never scroll out of view.
+    private Rect2i row(int index) {
+        int x = bounds.getX() + 6, y = bounds.getY() + HEADER, width = bounds.getWidth() - 12;
+        if (index < entries()) {
+            if (rows < entries()) width -= 7;
+            if (!choices.get(index).output().isEmpty()) width -= STAR_WIDTH + 2;
+            return new Rect2i(x, y + (index - offset) * rowHeight, width, rowHeight - 2);
+        }
+        int cell = (width + 3) / (choices.size() - entries());
+        return new Rect2i(x + (index - entries()) * cell, y + rows * rowHeight + 3, cell - 3, 21);
+    }
+
+    private static Rect2i starButton(Rect2i row) {
+        return new Rect2i(row.getX() + row.getWidth() + 2, row.getY(), STAR_WIDTH, row.getHeight());
+    }
+
+    private static boolean inside(double x, double y, Rect2i box) {
+        return x >= box.getX() && x < box.getX() + box.getWidth()
+            && y >= box.getY() && y < box.getY() + box.getHeight();
+    }
+
+    private void button(GuiGraphicsExtractor g, int index, Rect2i r, boolean hover, boolean selected) {
         if (renderer != null) {
-            renderer.layoutFrame(bounds.getX(), bounds.getY(), windowWidth, windowHeight);
-            for (int index = 0; index < rows; index++) renderer.layoutButton(index, row(index));
+            renderer.layoutButton(index, r);
+            renderer.renderButton(index, g, true, hover, selected);
+        } else {
+            int x = r.getX(), y = r.getY();
+            g.fill(x, y, x + r.getWidth(), y + r.getHeight(), selected ? 0xFFAAA9BA : hover ? 0xFFE4E4E4 : 0xFFCECECE);
+            g.outline(x, y, r.getWidth(), r.getHeight(), 0xFF555555);
         }
     }
 
-    private Rect2i row(int index) {
-        return new Rect2i(bounds.getX() + 6, bounds.getY() + 21 + index * ROW_HEIGHT, bounds.getWidth() - 12, ROW_HEIGHT - 2);
-    }
-
-    private static boolean inside(double x, double y, Rect2i rectangle) {
-        return x >= rectangle.getX() && x < rectangle.getX() + rectangle.getWidth()
-            && y >= rectangle.getY() && y < rectangle.getY() + rectangle.getHeight();
-    }
-
-    void render(GuiGraphicsExtractor graphics, int mouseX, int mouseY) {
+    void render(GuiGraphicsExtractor g, int mouseX, int mouseY) {
         var mc = Minecraft.getInstance();
         layout(mc.gui.screen().width, mc.gui.screen().height);
-        var font = mc.font;
-        graphics.nextStratum();
-        graphics.fill(0, 0, screenWidth, screenHeight, 0x55000000);
-        if (renderer != null) renderer.render(graphics);
-        else graphics.fill(bounds.getX(), bounds.getY(), bounds.getX() + bounds.getWidth(),
+        Font font = mc.font;
+        g.nextStratum();
+        g.fill(0, 0, screenWidth, screenHeight, 0x55000000);
+        if (renderer != null) renderer.render(g);
+        else g.fill(bounds.getX(), bounds.getY(), bounds.getX() + bounds.getWidth(),
             bounds.getY() + bounds.getHeight(), 0xFFBDBDBD);
-        graphics.centeredText(font, Component.translatable("anvilautotree.alternatives.title"),
-            screenWidth / 2, bounds.getY() + 7, 0xFFFFFFFF);
+        header(g, font, mouseX, mouseY);
         Choice hovered = null;
-        for (int index = 0; index < rows; index++) {
-            var choice = choices.get(offset + index);
-            var row = row(index);
-            boolean over = inside(mouseX, mouseY, row);
-            if (renderer != null) renderer.renderButton(index, graphics, true, over, choice.selected());
-            else graphics.fill(row.getX(), row.getY(), row.getX() + row.getWidth(), row.getY() + row.getHeight(),
-                choice.selected() ? 0xFF9393B0 : over ? 0xFFDDDDDD : 0xFFC6C6C6);
-            int x = row.getX() + 4;
-            for (int slot = 0; slot < Math.min(4, choice.items().size()); slot++) {
-                graphics.item(choice.items().get(slot), x, row.getY() + 2);
-                x += 17;
-            }
-            int width = row.getX() + row.getWidth() - x - 6;
-            graphics.text(font, font.plainSubstrByWidth(choice.label().getString(), width),
-                x, row.getY() + 6, 0xFF202020, false);
+        Component starHint = null;
+        int visible = rows + choices.size() - entries();
+        for (int i = 0; i < visible; i++) {
+            int index = i < rows ? offset + i : entries() + i - rows;
+            var choice = choices.get(index);
+            var r = row(index);
+            boolean over = inside(mouseX, mouseY, r);
+            button(g, i, r, over, choice.selected());
             if (over) hovered = choice;
+            if (i >= rows) {
+                centered(g, font, r, choice.label().getString(), choice.kind() == Kind.CANCEL ? 0xFF732F28 : INK);
+                continue;
+            }
+            drawChoice(g, font, r, choice);
+            if (!choice.output().isEmpty()) {
+                var star = starButton(r);
+                boolean starred = AutoCraftClient.RECIPES.isDefault(choice.output(), choice.id());
+                boolean overStar = inside(mouseX, mouseY, star);
+                button(g, STAR_START + i, star, overStar, starred);
+                g.blitSprite(GuiPipeline.TEXTURED, starred ? STAR : STAR_OFF, star.getX() + (STAR_WIDTH - 16) / 2,
+                    star.getY() + (star.getHeight() - 16) / 2, 16, 16);
+                if (overStar) starHint = text(starred ? "clear_default" : "set_default");
+            }
         }
-        graphics.centeredText(font, Component.translatable("anvilautotree.alternatives.footer",
-            offset + 1, offset + rows, choices.size()), screenWidth / 2,
-            bounds.getY() + bounds.getHeight() - 12, 0xFFFFFFFF);
-        if (hovered != null) graphics.setTooltipForNextFrame(font, hovered.group(), mouseX, mouseY);
+        if (rows < entries()) {
+            int x = bounds.getX() + bounds.getWidth() - 10, y = bounds.getY() + HEADER;
+            int track = rows * rowHeight - 2, thumb = Math.max(7, track * rows / entries());
+            int top = y + (track - thumb) * offset / (entries() - rows);
+            g.fill(x, y, x + 4, y + track, 0xFF888888);
+            g.fill(x, top, x + 4, top + thumb, 0xFF454545);
+        }
+        if (starHint != null) {
+            g.setTooltipForNextFrame(font, starHint, mouseX, mouseY);
+        } else if (hovered != null) {
+            tooltip(g, font, hovered, mouseX, mouseY);
+        }
+        // The recipe picker is drawn in ScreenEvent.Render.Post, after the screen's tooltip pass.
+        if (inside(mouseX, mouseY, bounds)) g.extractDeferredElements();
+    }
+
+    private void header(GuiGraphicsExtractor g, Font font, int mx, int my) {
+        boolean arrows = pages.size() > 3;
+        if (arrows || pages.size() == 1) {
+            var current = pages.get(page);
+            var line = current.title().getString() + (arrows ? "   " + (page + 1) + "/" + pages.size() : "");
+            line = fit(font, line, bounds.getWidth() - (arrows ? 80 : 38));
+            int x = bounds.getX() + (bounds.getWidth() - font.width(line) - 21) / 2;
+            g.item(current.icon(), x, bounds.getY() + 7);
+            g.text(font, line, x + 21, bounds.getY() + 11, INK, false);
+            if (!arrows) return;
+        }
+        for (int i = 0; i < (arrows ? 2 : pages.size()); i++) {
+            var r = tab(i);
+            boolean over = inside(mx, my, r);
+            button(g, MAX_ROWS + 2 + i, r, over, !arrows && page == i);
+            if (arrows) centered(g, font, r, i == 0 ? "<" : ">", INK);
+            else {
+                var target = pages.get(i);
+                if (page == i) g.fill(r.getX() + 2, r.getY() + r.getHeight() - 3,
+                    r.getX() + r.getWidth() - 2, r.getY() + r.getHeight() - 1, 0xFF635291);
+                g.item(target.icon(), r.getX() + 5, r.getY() + 2);
+                g.text(font, fit(font, target.title().getString(), r.getWidth() - 29),
+                    r.getX() + 24, r.getY() + 6, INK, false);
+                if (over) g.setTooltipForNextFrame(font, target.title(), mx, my);
+            }
+        }
+    }
+
+    private static void drawChoice(GuiGraphicsExtractor g, Font font, Rect2i r, Choice choice) {
+        int left = r.getX(), right = left + r.getWidth(), mid = r.getY() + r.getHeight() / 2;
+        int statusWidth = Math.max(27, font.width(text("current")) + 5);
+        int statusX = right - statusWidth - 3;
+        if (choice.current() || choice.selected()) {
+            var label = text(choice.current() ? "current" : "selected");
+            g.text(font, label, statusX + (statusWidth - font.width(label)) / 2, mid - 4, GREEN, false);
+        }
+        if (choice.kind() == Kind.INGREDIENT) {
+            item(g, font, choice.inputs().getFirst().getFirst(), left + 5, mid - 8);
+            g.text(font, fit(font, choice.label().getString(), statusX - left - 29), left + 26, mid - 4, INK, false);
+            return;
+        }
+
+        boolean process = choice.kind() == Kind.PROCESSING;
+        boolean cutting = choice.kind() == Kind.CUTTING;
+        int color = process ? PURPLE : cutting ? BLUE : GREEN;
+        int arrow = statusX - 64;
+        int divider = Math.min(left + 106, arrow - 66);
+        g.fill(left + 3, r.getY() + 3, left + 5, r.getY() + r.getHeight() - 3, color);
+        g.item(process ? ANVIL : cutting ? CUTTER : TABLE, left + 9, mid - 8);
+        var title = process ? text("processing") : choice.label();
+        int space = divider - left - 32;
+        g.text(font, fit(font, title.getString(), space), left + 29, mid - (process ? 10 : 4), color, false);
+        if (process) g.text(font, fit(font, choice.label().getString(), space), left + 29, mid + 1, INK, false);
+        g.fill(divider, mid - 9, divider + 1, mid + 9, 0x55404040);
+
+        int x = divider + 6;
+        int slots = Math.max(1, (arrow - x) / 19);
+        int shown = choice.inputs().size() > slots ? slots - 1 : choice.inputs().size();
+        int top = mid - (choice.fluid() == null ? 8 : 13);
+        long cycle = System.nanoTime() / 1_000_000_000L;
+        for (int i = 0; i < shown; i++) {
+            var options = choice.inputs().get(i);
+            int leftSlot = x + i * 19;
+            item(g, font, options.get(Math.floorMod(cycle, options.size())), leftSlot, top);
+            if (options.size() > 1) g.fill(leftSlot + 1, top + 16, leftSlot + 15, top + 17, PURPLE);
+        }
+        if (shown < choice.inputs().size())
+            g.text(font, "+" + (choice.inputs().size() - shown), x + shown * 19, top + 4, INK, false);
+        if (choice.fluid() != null) g.text(font, fit(font, choice.fluid().getString(), arrow - x),
+            x, mid + 3, BLUE, false);
+        g.fill(arrow, mid - 1, arrow + 10, mid + 1, 0xFF565656);
+        for (int i = 0; i < 4; i++)
+            g.fill(arrow + 7 + i, mid - 4 + i, arrow + 8 + i, mid + 4 - i, 0xFF565656);
+        g.item(choice.output(), arrow + 16, mid - 8);
+        g.text(font, "×" + choice.output().getCount(), arrow + 34, mid - 4, INK, false);
+    }
+
+    private static void item(GuiGraphicsExtractor g, Font font, ItemStack stack, int x, int y) {
+        g.item(stack, x, y);
+        if (stack.getCount() > 1) g.itemDecorations(font, stack, x, y);
+    }
+
+    private static String fit(Font font, String label, int width) {
+        if (font.width(label) <= width) return label;
+        return font.plainSubstrByWidth(label, Math.max(0, width - font.width("…"))) + "…";
+    }
+
+    private static void centered(GuiGraphicsExtractor g, Font font, Rect2i r, String label, int color) {
+        String line = fit(font, label, r.getWidth() - 6);
+        g.text(font, line, r.getX() + (r.getWidth() - font.width(line)) / 2,
+            r.getY() + (r.getHeight() - 8) / 2, color, false);
+    }
+
+    private void tooltip(GuiGraphicsExtractor g, Font font, Choice choice, int x, int y) {
+        if (choice.kind() == Kind.CANCEL) {
+            g.setTooltipForNextFrame(font, text("stock_only", pages.get(page).icon().getHoverName()), x, y);
+        } else if (choice.kind() == Kind.INGREDIENT) {
+            g.setTooltipForNextFrame(font, choice.inputs().getFirst().getFirst(), x, y);
+        } else if (!choice.output().isEmpty()) {
+            var lines = new ArrayList<Component>();
+            lines.add(choice.label().copy().append(" · ").append(withCount(choice.output())));
+            for (var options : choice.inputs()) appendSlot(lines, options, font);
+            if (choice.fluid() != null) lines.add(choice.fluid().copy().withStyle(ChatFormatting.AQUA));
+            g.setTooltipForNextFrame(font, lines, Optional.empty(), x, y);
+        }
+    }
+
+    private void appendSlot(List<Component> lines, List<ItemStack> options, Font font) {
+        var first = options.getFirst();
+        if (options.size() == 1) {
+            lines.add(withCount(first).withStyle(ChatFormatting.GRAY));
+            return;
+        }
+        boolean sameCount = options.stream().allMatch(stack -> stack.getCount() == first.getCount());
+        var label = text("any_of").copy().withStyle(ChatFormatting.LIGHT_PURPLE);
+        if (sameCount) label.append(" ×" + first.getCount());
+        lines.add(label);
+        int limit = Math.min(8, options.size());
+        var row = Component.empty();
+        int width = Math.min(screenWidth - 36, 218);
+        for (int i = 0; i < limit; i++) {
+            var stack = options.get(i);
+            var name = sameCount ? stack.getHoverName() : withCount(stack);
+            if (i > 0) {
+                if (font.width(row) + font.width(name) + font.width(" / ") > width) {
+                    lines.add(row.withStyle(ChatFormatting.GRAY));
+                    row = Component.empty();
+                } else row.append(" / ");
+            }
+            row.append(name);
+        }
+        if (options.size() > limit) row.append(" +" + (options.size() - limit));
+        lines.add(row.withStyle(ChatFormatting.GRAY));
+    }
+
+    private static net.minecraft.network.chat.MutableComponent withCount(ItemStack stack) {
+        return stack.getHoverName().copy().append(" ×" + stack.getCount());
     }
 
     boolean click(double x, double y) {
         if (bounds == null || !inside(x, y, bounds)) return true;
-        for (int index = 0; index < rows; index++) {
-            if (inside(x, y, row(index))) {
-                var choice = choices.get(offset + index);
-                AutoCraftClient.selectRecipePreference(grouped.getOrDefault(choice.key(), List.of(choice.key())), choice.id());
+        if (pages.size() > 1) {
+            boolean arrows = pages.size() > 3;
+            for (int i = 0; i < (arrows ? 2 : pages.size()); i++) {
+                if (!inside(x, y, tab(i))) continue;
+                page = arrows ? Math.floorMod(page + (i == 0 ? -1 : 1), pages.size()) : i;
+                choices = pages.get(page).choices();
+                offset = 0;
+                bounds = null;
+                return false;
+            }
+        }
+        for (int i = 0; i < rows + choices.size() - entries(); i++) {
+            int index = i < rows ? offset + i : entries() + i - rows;
+            var choice = choices.get(index);
+            var row = row(index);
+            if (!choice.output().isEmpty() && inside(x, y, starButton(row))) {
+                AutoCraftClient.toggleDefaultRecipe(choice.output(), choice.id());
                 return true;
             }
+            if (!inside(x, y, row)) continue;
+            AutoCraftClient.selectRecipePreference(pages.get(page).keys(), choice.id());
+            return true;
         }
         return false;
     }
 
     void scroll(double delta) {
-        offset = Math.clamp(offset - (int) Math.signum(delta), 0, Math.max(0, choices.size() - rows));
+        offset = Math.clamp(offset - (int) Math.signum(delta), 0, Math.max(0, entries() - rows));
     }
-
-    private record Choice(String key, Identifier id, List<ItemStack> items, Component label, Component group,
-                          boolean selected) {}
 }

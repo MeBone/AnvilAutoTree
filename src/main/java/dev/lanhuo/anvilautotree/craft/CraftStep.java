@@ -1,8 +1,9 @@
 package dev.lanhuo.anvilautotree.craft;
 
-import java.util.List;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.item.ItemStack;
+
+import java.util.List;
 
 /**
  * 合成计划中的一步：把 {@code crafts} 次同一配方的合成合并成一次批量操作。

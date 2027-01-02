@@ -1,18 +1,21 @@
 package dev.lanhuo.anvilautotree.craft;
 
+import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import dev.lanhuo.anvilautotree.net.CraftResponsePayload;
 import dev.lanhuo.anvilautotree.net.StorageKind;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
+import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Inventory;
+import net.minecraft.world.item.ItemStack;
+import net.neoforged.neoforge.common.util.FakePlayer;
+import net.neoforged.neoforge.network.PacketDistributor;
+
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiPredicate;
 import java.util.function.Supplier;
-import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
-import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
-import net.minecraft.world.entity.player.Inventory;
-import net.minecraft.network.chat.Component;
-import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.item.ItemStack;
-import net.neoforged.neoforge.network.PacketDistributor;
 
 /**
  * 一个正在执行的后台合成作业。
@@ -37,20 +40,23 @@ public final class CraftJob {
     private int stepIndex;
     private int craftsInStep;
     private boolean failed;
+    private boolean completed;
     private Component failure;
     private final List<SmithingWork.Guard> smithingGuards;
 
-    public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind, int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
+    public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind,
+                    int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
                     BiPredicate<ItemStack, Integer> gridDelivery, boolean fillIngredients) {
         this(player, storage, steps, kind, requestId, quantity, pickBlock, packing, gridDelivery, fillIngredients, false);
     }
 
-    public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind, int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
+    public CraftJob(ServerPlayer player, StorageAccess storage, List<CraftStep> steps, StorageKind kind,
+                    int requestId, int quantity, boolean pickBlock, Supplier<Component> packing,
                     BiPredicate<ItemStack, Integer> gridDelivery, boolean fillIngredients, boolean toInventory) {
         this.toInventory = toInventory;
         this.player = player;
         this.storage = storage;
-        this.steps = List.copyOf(steps);
+        this.steps = ProcessingPackages.group(steps);
         this.smithingGuards = steps.stream().map(CraftStep::smithing).filter(java.util.Objects::nonNull).toList();
         this.kind = kind;
         this.requestId = requestId;
@@ -64,13 +70,13 @@ public final class CraftJob {
     private java.util.function.BooleanSupplier validateSource;
 
     CraftJob guardSource(java.util.function.BooleanSupplier check) {
-        validateSource=check;
+        validateSource = check;
         return this;
     }
 
     public long tick(long budget) {
-        if (validateSource!=null && !validateSource.getAsBoolean()) {
-            failure=Component.translatable("anvilautotree.error.storage_changed");
+        if (validateSource != null && !validateSource.getAsBoolean()) {
+            failure = Component.translatable("anvilautotree.error.storage_changed");
             abort();
             return 0;
         }
@@ -111,6 +117,11 @@ public final class CraftJob {
         return this.failed || this.stepIndex >= this.steps.size();
     }
 
+    /** True only when every planned step completed without an extraction or station failure. */
+    public boolean succeeded() {
+        return !this.failed && this.stepIndex >= this.steps.size();
+    }
+
     /**
      * 异常中止：标记失败并直接跳到结束，让 {@link CraftJobManager} 正常回收并发失败回执。
      */
@@ -129,6 +140,8 @@ public final class CraftJob {
     }
 
     public void complete() {
+        if (this.completed) return;
+        this.completed = true;
         Component message = this.failed
             ? Component.translatable("anvilautotree.status.failed")
             : Component.translatable(this.quantity > 1 ? "anvilautotree.status.batch_done" : "anvilautotree.status.done");
@@ -137,21 +150,39 @@ public final class CraftJob {
             message = Component.translatable("anvilautotree.status.batch_done");
         }
         if (!this.failed && packing != null) {
-            Component error = packing.get();
+            Component error;
+            try {
+                error = packing.get();
+            } catch (RuntimeException exception) {
+                AnvilAutoTree.LOGGER.error("Unable to finish crafting delivery", exception);
+                error = Component.translatable("anvilautotree.status.failed");
+            }
             this.failed = error != null;
             if (this.failed) {
                 message = error;
             } else if (!this.fillIngredients) {
-                message = Component.translatable(this.pickBlock || kind.isCrate()
+                message = Component.translatable(this.toInventory
                     ? "anvilautotree.status.structure_inventory_packed" : "anvilautotree.status.structure_packed");
             }
+        } else if (!this.failed && steps.stream().anyMatch(step -> step.output().is(AnvilAutoTree.PROCESS_BOX.get()))) {
+            message = Component.translatable(this.toInventory
+                ? "anvilautotree.status.structure_inventory_packed" : "anvilautotree.status.structure_packed");
         } else if (!this.failed && this.pickBlock) {
             message = Component.translatable(this.deliveredToHand
                 ? "anvilautotree.status.pick_done" : "anvilautotree.status.pick_stored");
         }
         if (this.pendingOutput > 0) {
             ItemStack output = this.steps.getLast().output();
-            if (!this.failed && this.gridDelivery.test(output, this.pendingOutput)) {
+            boolean delivered = false;
+            if (!this.failed) {
+                try {
+                    delivered = this.gridDelivery.test(output, this.pendingOutput);
+                } catch (RuntimeException exception) {
+                    AnvilAutoTree.LOGGER.warn("Unable to deliver crafting output to the grid, returning it to storage", exception);
+                }
+            }
+            if (delivered) {
+                this.pendingOutput = 0;
                 message = Component.translatable("anvilautotree.status.batch_grid_done");
             } else {
                 storePendingOutput();
@@ -160,13 +191,20 @@ public final class CraftJob {
                 }
             }
         }
-        PacketDistributor.sendToPlayer(this.player, CraftResponsePayload.finished(!this.failed, message, this.requestId, this.fillIngredients && !this.failed));
+        // Worker-side jobs use a FakePlayer while the owner is offline.  Those
+        // jobs still need to finish and write to storage, but there is no client
+        // connection to receive an AutoTree response packet.
+        if (!(this.player instanceof FakePlayer)) {
+            PacketDistributor.sendToPlayer(this.player, CraftResponsePayload.finished(!this.failed, message,
+                this.requestId, this.fillIngredients && !this.failed, !this.toInventory));
+        }
     }
 
     void storePendingOutput() {
         if (this.pendingOutput > 0) {
-            this.deliverOutput(this.steps.getLast().output(), this.pendingOutput, false);
+            int count = this.pendingOutput;
             this.pendingOutput = 0;
+            this.deliverOutput(this.steps.getLast().output(), count, false);
         }
     }
 
@@ -176,15 +214,23 @@ public final class CraftJob {
         if (step.retained() > 0 && storage.count(step.output()) < step.retained()) return false;
         if (step.smithing() != null && (failure = step.smithing().validate(storage)) != null) return false;
         var consumed = new ArrayList<ItemStack>(step.ingredients().size());
-        for (var ingredient : step.ingredients()) {
-            if (isRefilled(step, ingredient)) continue;
-            if (!take(consumed, ingredient.key().proto(), Math.multiplyExact(ingredient.perCraft(), crafts))) {
-                return refund(consumed);
+        try {
+            for (var ingredient : step.ingredients()) {
+                if (isRefilled(step, ingredient)) continue;
+                if (!take(consumed, ingredient.key().proto(), Math.multiplyExact(ingredient.perCraft(), crafts))) {
+                    return refund(consumed);
+                }
             }
+        } catch (RuntimeException exception) {
+            // Earlier extractions have already committed. Preserve those items
+            // before the manager aborts the rest of this order.
+            refund(consumed);
+            throw exception;
         }
         if (step.fill() != null && !step.fill().drain(crafts)) return refund(consumed);
         if (!step.refills().isEmpty() && !refill(step, crafts, consumed)) return refund(consumed);
-        if (step.fill() == null && step.smithing() == null) {
+        if (step.fill() == null && step.smithing() == null
+            && !step.output().is(AnvilAutoTree.PROCESS_BOX.get())) {
             for (var ingredient : step.ingredients()) {
                 if (isRefilled(step, ingredient)) continue;
                 var remainder = FluidFill.remainder(ingredient.key().proto());
@@ -242,14 +288,15 @@ public final class CraftJob {
     private void insertOutput(CraftStep step, int crafts) {
         int count = step.output().getCount() * crafts;
         boolean finalStep = step.finalOutput();
-        if (this.gridDelivery != null && finalStep) {
+        boolean processBox = step.output().is(AnvilAutoTree.PROCESS_BOX.get());
+        if (this.gridDelivery != null && finalStep && !processBox) {
             this.pendingOutput += count;
             return;
         }
-        if (this.toInventory && finalStep && !this.pickBlock) {
+        if (this.toInventory && finalStep && (!this.pickBlock || processBox)) {
             this.deliverToInventory(step.output(), count);
         } else {
-            this.deliverOutput(step.output(), count, this.pickBlock && this.packing == null && finalStep);
+            this.deliverOutput(step.output(), count, this.pickBlock && this.packing == null && finalStep && !processBox);
         }
     }
 
@@ -273,7 +320,15 @@ public final class CraftJob {
             if (toHand) {
                 this.deliverToHand(output);
             }
-            ItemStack leftover = output.isEmpty() ? ItemStack.EMPTY : this.storage.insert(output);
+            ItemStack leftover = ItemStack.EMPTY;
+            if (!output.isEmpty()) {
+                try {
+                    leftover = this.storage.insert(output.copy());
+                } catch (RuntimeException exception) {
+                    AnvilAutoTree.LOGGER.warn("Unable to store crafting output, returning it to its owner", exception);
+                    leftover = output;
+                }
+            }
             if (!leftover.isEmpty()) {
                 this.giveBack(leftover);
             }
