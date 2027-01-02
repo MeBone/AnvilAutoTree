@@ -11,7 +11,6 @@ import net.neoforged.neoforge.fluids.FluidStack;
 
 record FluidFill(UUID storage, FluidStack fluid, ItemStack container, ItemStack result, int available) {
     private static final int BUCKET_MB = 1000;
-
     static ItemStack remainder(ItemStack stack) {
         var template = stack.getItem().getCraftingRemainder(stack);
         return template == null ? ItemStack.EMPTY : template.create();

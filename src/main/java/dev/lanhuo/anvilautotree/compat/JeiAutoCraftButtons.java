@@ -55,6 +55,8 @@ final class JeiAutoCraftButtons {
         registration.addRecipeButtonFactory(new IRecipeButtonControllerFactory() {
             @Override
             public <R> IIconButtonController createButtonController(IRecipeLayoutDrawable<R> layout) {
+                var extension = RecipeButtonExtensions.create(layout, runtime);
+                if (extension != null) return extension;
                 var type = layout.getRecipeCategory().getRecipeType();
                 if (layout.getRecipe() instanceof FrostSmithingCategory.Display frost) {
                     var level = Minecraft.getInstance().level;

@@ -1,6 +1,8 @@
 package dev.lanhuo.anvilautotree.api;
 
 import dev.dubhe.anvilcraft.block.entity.storage.StorageBlockEntity;
+import dev.dubhe.anvilcraft.saved.storage.CrateStorage;
+import dev.dubhe.anvilcraft.saved.storage.LargeCrateStorage;
 import dev.dubhe.anvilcraft.saved.storage.StorageType;
 import dev.lanhuo.anvilautotree.AnvilAutoTree;
 import java.lang.reflect.Method;
@@ -49,7 +51,9 @@ public final class CrateSources {
     }
 
     public static boolean isCrate(StorageBlockEntity block) {
-        return block.getStorageType()==StorageType.CRATE || block.getStorageType()==StorageType.LARGE_CRATE;
+        var type = block.getStorageType();
+        return type != null && (CrateStorage.class.isAssignableFrom(type.clazz())
+            || LargeCrateStorage.class.isAssignableFrom(type.clazz()));
     }
 
     public static boolean isCrate(Level level, BlockPos pos) {
